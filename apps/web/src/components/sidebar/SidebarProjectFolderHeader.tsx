@@ -146,34 +146,41 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="pointer-events-none size-4 shrink-0"
         />
-        <SharedTooltipTrigger
-          render={
-            <span
-              ref={(name) => {
-                if (name === null) return;
-                return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
-                );
-              }}
-              className="min-w-0 flex-auto truncate text-sm font-medium text-sidebar-foreground/90"
-              dir={textDirection(group.displayName)}
-            />
-          }
-          label={group.displayName}
-          align="start"
-          disabled={cutOffName !== group.displayName}
+        {/* The project name keeps its room; a long machine name gives way first. */}
+        <span
+          className={cn(
+            "grid min-w-0 flex-1 items-baseline gap-2",
+            props.machine ? "grid-cols-[minmax(0,auto)_minmax(2.5rem,1fr)]" : "grid-cols-1",
+          )}
         >
-          {group.displayName}
-        </SharedTooltipTrigger>
-        {props.machine ? (
-          <span
-            // The project name keeps its room; a long machine name gives way first.
-            className="min-w-10 shrink-[999] truncate text-end text-xs text-sidebar-muted-foreground"
-            dir={textDirection(props.machine)}
+          <SharedTooltipTrigger
+            render={
+              <span
+                ref={(name) => {
+                  if (name === null) return;
+                  return observeResize(name, () =>
+                    setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
+                  );
+                }}
+                className="truncate text-sm font-medium text-sidebar-foreground/90"
+                dir={textDirection(group.displayName)}
+              />
+            }
+            label={group.displayName}
+            align="start"
+            disabled={cutOffName !== group.displayName}
           >
-            {props.machine}
-          </span>
-        ) : null}
+            {group.displayName}
+          </SharedTooltipTrigger>
+          {props.machine ? (
+            <span
+              className="truncate text-end text-xs text-sidebar-muted-foreground"
+              dir={textDirection(props.machine)}
+            >
+              {props.machine}
+            </span>
+          ) : null}
+        </span>
         {group.pinned ? (
           <PinIcon
             aria-label={gt`Pinned`}
