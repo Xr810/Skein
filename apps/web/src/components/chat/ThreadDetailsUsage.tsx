@@ -230,7 +230,12 @@ export function ThreadDetailsUsage({
                     iconClassName="size-4"
                   />
                 ) : null}
-                <span className="flex min-w-0 items-baseline gap-1.5">
+                <span
+                  className={cn(
+                    "flex items-baseline gap-1.5",
+                    accountLabel ? "min-w-0" : "shrink-0",
+                  )}
+                >
                   <span className={cn("truncate", current && "font-semibold")}>{label}</span>
                   {accountLabel ? (
                     <span className="truncate text-xs font-normal text-muted-foreground">
@@ -250,9 +255,14 @@ export function ThreadDetailsUsage({
                     </span>
                   ) : null}
                 </span>
-                <span className="ms-auto flex shrink-0 items-center gap-2">
-                  <span className="flex items-center gap-2 text-xs font-normal tabular-nums group-aria-expanded/limits:hidden">
-                    <span className="max-w-24 truncate text-muted-foreground">
+                <span
+                  className={cn(
+                    "ms-auto flex items-center gap-2",
+                    accountLabel ? "shrink-0" : "min-w-0",
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2 text-xs font-normal tabular-nums group-aria-expanded/limits:hidden">
+                    <span className="max-w-24 min-w-0 truncate text-muted-foreground">
                       {tightest.reading.window.label}
                     </span>
                     <span className={cn("font-medium", limitValueColor(tightest.reading.tone))}>
@@ -571,7 +581,9 @@ function LimitRow({
   const ownWindow = member?.window ?? ("members" in window ? window.members[0]?.window : window);
   const single = accounts === 1 && ownWindow ? ownWindow : null;
   const resetLine = single
-    ? formatResetsIn(single, now, m)
+    ? reset
+      ? gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
+      : formatResetsIn(single, now, m)
     : reset && next
       ? gt`+${{ percent: next.restoresPercent }}% in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
       : null;
