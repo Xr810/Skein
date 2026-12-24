@@ -999,6 +999,20 @@ describe("sidebarFolderEnvironmentId", () => {
 });
 
 describe("groupSidebarThreadsByProject", () => {
+  it("lists the No project folder below the real projects", () => {
+    const group = (projectKey: string, isScratch: boolean) => ({
+      projectKey,
+      isScratch,
+      memberProjectRefs: [
+        { environmentId: localEnvironmentId, projectId: ProjectId.make(projectKey) },
+      ],
+    });
+    const groups = [group("scratch", true), group("fleet", false), group("notes", false)];
+    expect(
+      groupSidebarThreadsByProject(groups, [], () => true).map((folder) => folder.group.projectKey),
+    ).toEqual(["fleet", "notes", "scratch"]);
+  });
+
   it("puts each thread in its project's folder and drops empty projects unless kept", () => {
     const remoteEnvironmentId = EnvironmentId.make("environment-remote");
     const t3code = ProjectId.make("t3code");
