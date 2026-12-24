@@ -1,0 +1,123 @@
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+  type ServerProviderUsageLimits,
+  type ServerProviderUsageWindow,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { collectOtherAgentLimits, weeklyForecast, weeklyForecastText } from "./agentLimits.logic";
+
+const now = Date.parse("2026-12-24T12:00:00.000Z");
+const checkedAt = "2026-12-24T11:59:00.000Z";
+const HOUR = 3_600_000;
+
+function weekly(usedPercent: number, hoursToReset: number): ServerProviderUsageWindow {
+  return {
+    id: "weekly",
+    kind: "weekly",
+    label: "Weekly",
+    usedPercent,
+    windowDurationMins: 7 * 24 * 60,
+    resetsAt: new Date(now + hoursToReset * HOUR).toISOString(),
+  };
+}
+
+function agent(
+  driver: string,
+  usageLimits: Partial<ServerProviderUsageLimits>,
+  email?: string,
+): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated", ...(email ? { email } : {}) },
+    checkedAt,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: { checkedAt, windows: [], ...usageLimits },
+  };
+}
+
+function machines(...configs: ReadonlyArray<readonly ServerProvider[]>) {
+  return new Map(
+    configs.map((providers, index) => [
+      EnvironmentId.make(`machine-${index}`),
+      { entry: { target: { label: `Machine ${index}` } }, serverConfig: { providers } },
+    ]),
+  );
+}
+
+const antigravity = new Set([ProviderDriverKind.make("antigravity")]);
+
+describe("collectOtherAgentLimits", () => {
+  it("lists other agents from every machine and leaves out the thread's own", () => {
+    const { windows, missing } = collectOtherAgentLimits(
+      machines(
+        [agent("antigravity", { windows: [weekly(10, 48)] })],
+        [
+          agent("claudeAgent", { windows: [weekly(59, 78)] }),
+          agent("codex", { windows: [weekly(23, 122)] }),
+        ],
+      ),
+      antigravity,
+      now,
+    );
+    expect(windows.map(({ driver, window }) => [driver, window.remainingPercent])).toEqual([
+      ["claudeAgent", 41],
+      ["codex", 77],
+    ]);
+    expect(missing).toEqual([]);
+  });
+
+  it("counts one account signed in on two machines once", () => {
+    const claude = agent("claudeAgent", { windows: [weekly(59, 78)] }, "a@example.com");
+    const { windows } = collectOtherAgentLimits(machines([claude], [claude]), antigravity, now);
+    expect(windows).toHaveLength(1);
+    expect(windows[0]?.window.members).toHaveLength(1);
+  });
+
+  it("names agents that need access or failed, but not ones without limits", () => {
+    const { windows, missing } = collectOtherAgentLimits(
+      machines([
+        agent("opencode", { unavailable: { reason: "unsupported" } }),
+        agent("codex", { unavailable: { reason: "probeFailed" } }),
+        agent("claudeAgent", { needsUsageAccess: true }),
+      ]),
+      antigravity,
+      now,
+    );
+    expect(windows).toEqual([]);
+    expect(missing.map(({ provider }) => provider.driver)).toEqual(["codex", "claudeAgent"]);
+  });
+});
+
+describe("weeklyForecast", () => {
+  const text = (window: ServerProviderUsageWindow) => {
+    const forecast = weeklyForecast(window, now);
+    return forecast && weeklyForecastText(forecast);
+  };
+
+  it.each([
+    // 59% used in 90 h leaves 41% for 62.5 h, short of the 78 h to the reset.
+    [59, 78, "按当前均速，预计 2 天零 15 小时后用完"],
+    [81, 97, "按当前均速，预计 17 小时后用完"],
+    [23, 122, "按当前均速够用"],
+    [100, 20, "本周额度已用完"],
+    [0, 100, null],
+    [5, 168, null],
+  ])("%i%% used with %i h to the reset", (used, hours, expected) => {
+    expect(text(weekly(used, hours))).toBe(expected);
+  });
+
+  it("skips windows that are not weekly", () => {
+    expect(text({ ...weekly(59, 78), kind: "session" })).toBeNull();
+  });
+});

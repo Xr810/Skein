@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageWindow,
@@ -16,7 +17,7 @@ import {
   remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { formatDuration, formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
@@ -28,6 +29,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -42,6 +44,12 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
+import {
+  agentRank,
+  collectOtherAgentLimits,
+  weeklyForecast,
+  weeklyForecastText,
+} from "./agentLimits.logic";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -114,7 +122,7 @@ export function ThreadDetailsUsage({
   const notice = limits && limitsNotice(limits, m);
   const windows =
     resolved?.kind === "pool" ? resolved.windows : notice ? [] : (limits?.windows ?? []);
-  const rows = [
+  const ownRows = [
     ...windows.map((window) => ({
       key: `${window.kind}:${window.id}`,
       window,
@@ -123,6 +131,21 @@ export function ThreadDetailsUsage({
     })),
     ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
   ];
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const others = collectOtherAgentLimits(
+    presentations,
+    new Set([provider, ...ownRows].flatMap((entry) => (entry?.driver ? [entry.driver] : []))),
+    now,
+  );
+  const rows = [
+    ...ownRows,
+    ...others.windows.map(({ driver, window }) => ({
+      key: `${window.kind}:${window.id}`,
+      window,
+      accountLabel: undefined,
+      driver,
+    })),
+  ].sort((left, right) => agentRank(left.driver) - agentRank(right.driver));
   const groups = Object.entries(
     Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
@@ -130,16 +153,11 @@ export function ThreadDetailsUsage({
       key,
       reading: limitReading(window, now, showUsed),
     }));
-    // Only native Claude windows use seven_day to distinguish the general allowance.
-    const { driver, accountLabel } = group[0];
-    const weeklyLimits = limits.filter(
-      ({ reading }) =>
-        reading.window.kind === "weekly" &&
-        (accountLabel !== undefined ||
-          driver !== "claudeAgent" ||
-          reading.window.id === "seven_day"),
+    // A closed agent shows the window that runs out first.
+    const tightest = limits.reduce((low, limit) =>
+      limit.reading.left < low.reading.left ? limit : low,
     );
-    return { key, group, limits, weeklyLimits };
+    return { key, group, limits, tightest };
   });
   const [saved, setCollapsed] = useLocalStorage(
     `t3code:thread-details:collapsed-limits:${JSON.stringify([environmentId, providerInstanceId])}`,
@@ -155,7 +173,7 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
+  if (!resolved && rows.length === 0 && others.missing.length === 0) return null;
 
   return (
     <ThreadDetailsSection
@@ -187,20 +205,18 @@ export function ThreadDetailsUsage({
             opensUsage
           />
         ) : null}
-        {groups.map(({ key, group, limits, weeklyLimits }) => {
+        {groups.map(({ key, group, limits, tightest }) => {
           const { driver, accountLabel, window: first } = group[0];
           const pool = "members" in first ? first : null;
           const label =
             (driver === provider?.driver && !pool && provider?.displayName?.trim()) ||
             (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
           const count = pool?.columns.length ?? 1;
-          const [weekly] = weeklyLimits;
-          const summary = weekly ? [weekly] : limits.length > 3 ? limits.slice(0, 2) : limits;
-          const overflow = (weekly ? weeklyLimits : limits).length - summary.length;
+          const current = driver === provider?.driver;
           return (
             <Collapsible
               key={key}
-              open={!(collapsed[key] ?? Boolean(weekly))}
+              open={!(collapsed[key] ?? !current)}
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }
@@ -215,12 +231,7 @@ export function ThreadDetailsUsage({
                   />
                 ) : null}
                 <span className="flex min-w-0 items-baseline gap-1.5">
-                  <span className="truncate">{label}</span>
-                  {weekly ? (
-                    <span className="truncate text-xs font-normal text-muted-foreground group-aria-expanded/limits:hidden">
-                      {weekly.reading.window.label}
-                    </span>
-                  ) : null}
+                  <span className={cn("truncate", current && "font-semibold")}>{label}</span>
                   {accountLabel ? (
                     <span className="truncate text-xs font-normal text-muted-foreground">
                       {accountLabel}
@@ -240,21 +251,13 @@ export function ThreadDetailsUsage({
                   ) : null}
                 </span>
                 <span className="ms-auto flex shrink-0 items-center gap-2">
-                  <span
-                    className={cn(
-                      "flex items-center text-xs tabular-nums group-aria-expanded/limits:hidden",
-                      weekly ? "gap-1.5" : "gap-3",
-                    )}
-                  >
-                    {summary.map(({ key, reading: { window, displayed, tone } }) => (
-                      <span key={key} className={limitValueColor(tone)}>
-                        {!weekly && <span className="sr-only">{window.label} </span>}
-                        {displayed}%
-                      </span>
-                    ))}
-                    {overflow > 0 ? (
-                      <span className="text-muted-foreground">+{overflow}</span>
-                    ) : null}
+                  <span className="flex items-center gap-2 text-xs font-normal tabular-nums group-aria-expanded/limits:hidden">
+                    <span className="max-w-24 truncate text-muted-foreground">
+                      {tightest.reading.window.label}
+                    </span>
+                    <span className={cn("font-medium", limitValueColor(tightest.reading.tone))}>
+                      {tightest.reading.displayed}%
+                    </span>
                   </span>
                   <span className="sr-only group-aria-expanded/limits:hidden">
                     {showUsed
@@ -271,7 +274,7 @@ export function ThreadDetailsUsage({
                 </span>
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <div className="mx-px flex flex-wrap gap-x-3 gap-y-1 px-2.5 pt-0.5">
+                <div className="mx-px flex flex-col gap-1 px-2.5 pt-0.5 pb-1.5">
                   {limits.flatMap(({ key, reading }) => {
                     const { weeklyMembers } = reading;
                     const props = { anchor: limitsRef, now, showUsed, accountLabel };
@@ -292,6 +295,33 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
+        {others.missing.map(({ environmentId: missingEnvironmentId, provider: missing }) => {
+          const label =
+            providerClients.get(missing.driver)?.label ??
+            PROVIDER_DISPLAY_NAMES[missing.driver] ??
+            missing.driver;
+          const missingNotice = missing.usageLimits && limitsNotice(missing.usageLimits, m);
+          return missing.usageLimits?.needsUsageAccess ? (
+            <UsageAccessRow
+              key={missing.driver}
+              label={label}
+              environmentId={missingEnvironmentId}
+              instanceId={missing.instanceId}
+              providers={[missing]}
+            />
+          ) : (
+            <UsageRow
+              key={missing.driver}
+              label={label}
+              fill={null}
+              tone={null}
+              value={gt`Unavailable`}
+              description={missingNotice ? [missingNotice] : []}
+              tooltip={<span className="text-foreground">{missingNotice}</span>}
+              opensUsage
+            />
+          );
+        })}
       </div>
     </ThreadDetailsSection>
   );
@@ -299,10 +329,13 @@ export function ThreadDetailsUsage({
 
 /** Limits that need T3 to read the agent's sign-in, which the user has not allowed yet. */
 function UsageAccessRow({
+  label,
   environmentId,
   instanceId,
   providers,
 }: {
+  /** The agent's name, when the row is not about the thread's own agent. */
+  readonly label?: string;
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly providers: readonly ServerProvider[];
@@ -316,7 +349,7 @@ function UsageAccessRow({
     <>
       <div className="col-span-3 grid h-6 grid-cols-subgrid items-center px-2.5">
         <span className="text-muted-foreground">
-          {gt({ context: "usage limits row label" })`Limits`}
+          {label ?? gt({ context: "usage limits row label" })`Limits`}
         </span>
         <span className="col-span-2 text-end">
           {canAnswer ? (
@@ -505,7 +538,6 @@ function LimitRow({
   const sourceLabels = from
     ? [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])]
     : [];
-  const tick = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const resetsAt = "members" in window ? next?.member.window.resetsAt : window.resetsAt;
   const resetAt = resetsAt ? Date.parse(resetsAt) : Number.NaN;
   const reset =
@@ -536,7 +568,14 @@ function LimitRow({
       ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
       : gt`${{ label: window.label }}: ${{ left }}% left`;
   const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
-  const wide = member !== undefined || window.label.length > 9 || window.label.includes("·");
+  const ownWindow = member?.window ?? ("members" in window ? window.members[0]?.window : window);
+  const single = accounts === 1 && ownWindow ? ownWindow : null;
+  const resetLine = single
+    ? formatResetsIn(single, now, m)
+    : reset && next
+      ? gt`+${{ percent: next.restoresPercent }}% in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
+      : null;
+  const forecast = single && weeklyForecast(single, now);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -550,52 +589,62 @@ function LimitRow({
               ...timing,
               ...(account ? [account] : []),
             ].join(". ")}
-            className={cn(
-              "relative isolate flex min-h-8 min-w-[min(7rem,100%)] grow items-center justify-between gap-1 rounded-md px-2 py-1 text-foreground/80 outline-none hover:text-foreground hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]",
-              wide ? "basis-full" : "basis-[45%]",
-            )}
+            className="block rounded-md px-1 py-1 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06]"
           />
         }
       >
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit] bg-foreground/[0.035] dark:bg-foreground/[0.055]"
-        >
-          <span
-            className={cn(
-              "absolute inset-y-0 start-0",
-              tone === "error"
-                ? "bg-error/15"
-                : tone === "warning"
-                  ? "bg-warning/15"
-                  : "bg-foreground/10",
-            )}
-            style={{ width: `${displayed}%` }}
-          />
-          {tick !== null ? (
+        {/* One wrapper: themes style this link's direct children as the stock row. */}
+        <span className="flex flex-col gap-1">
+          <span className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5 text-foreground/80 wrap-anywhere">
+              {window.label}
+              {chip ? (
+                <AccountChip email={chip} />
+              ) : name ? (
+                <span className="truncate text-muted-foreground">{name}</span>
+              ) : null}
+            </span>
             <span
-              className="absolute inset-y-0 w-px border-y-5 border-foreground/50"
-              style={{ insetInlineStart: `clamp(3px, ${tick}%, calc(100% - 4px))` }}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
+                limitValueColor(tone),
+              )}
+            >
+              {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
+              {displayed}%
+            </span>
+          </span>
+          <span
+            aria-hidden
+            className="block h-1 overflow-hidden rounded-full bg-foreground/12 forced-colors:outline"
+          >
+            <span
+              className={cn(
+                "block h-full rounded-full forced-colors:bg-[Highlight]",
+                tone === "error"
+                  ? "bg-error"
+                  : tone === "warning"
+                    ? "bg-warning"
+                    : "bg-foreground/65",
+              )}
+              style={{ width: `${displayed}%` }}
             />
+          </span>
+          {resetLine ? (
+            <span className="font-mono text-2xs/3.5 text-muted-foreground first-letter:uppercase">
+              {resetLine}
+            </span>
           ) : null}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
-          {window.label}
-          {chip ? (
-            <AccountChip email={chip} />
-          ) : name ? (
-            <span className="truncate text-muted-foreground">{name}</span>
+          {forecast ? (
+            <span
+              className={cn(
+                "text-2xs/4",
+                forecast.kind === "lasts" ? "text-muted-foreground" : "text-error-foreground",
+              )}
+            >
+              {weeklyForecastText(forecast)}
+            </span>
           ) : null}
-        </span>
-        <span
-          className={cn(
-            "inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
-            limitValueColor(tone),
-            tone && "light:brightness-85",
-          )}
-        >
-          {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-          {displayed}%
         </span>
       </TooltipTrigger>
       <TooltipPopup anchor={anchor} side="left" sideOffset={16} describesTrigger={false}>
