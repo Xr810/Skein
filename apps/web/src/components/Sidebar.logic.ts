@@ -1221,12 +1221,18 @@ export function takeThreadsNeedingYou<TThread extends SidebarThreadSummary>(
   return { needsYou, rest };
 }
 
-/** The machine a folder's threads all run on, or null when its projects span machines. */
-export function sidebarFolderEnvironmentId(group: {
-  readonly memberProjectRefs: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
-}): EnvironmentId | null {
-  const [first, ...others] = group.memberProjectRefs;
-  return first && others.every((ref) => ref.environmentId === first.environmentId)
+/**
+ * The machine a folder's threads all run on, or null when they span machines. A folder that lists
+ * no threads goes by its projects.
+ */
+export function sidebarFolderEnvironmentId(
+  group: {
+    readonly memberProjectRefs: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
+  },
+  threads: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
+): EnvironmentId | null {
+  const [first, ...others] = threads.length > 0 ? threads : group.memberProjectRefs;
+  return first && others.every((entry) => entry.environmentId === first.environmentId)
     ? first.environmentId
     : null;
 }

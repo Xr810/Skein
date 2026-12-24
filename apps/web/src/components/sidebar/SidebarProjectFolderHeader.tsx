@@ -155,7 +155,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
                   setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
                 );
               }}
-              className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+              className="min-w-0 flex-auto truncate text-sm font-medium text-sidebar-foreground/90"
               dir={textDirection(group.displayName)}
             />
           }
@@ -167,7 +167,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         </SharedTooltipTrigger>
         {props.machine ? (
           <span
-            className="max-w-1/2 min-w-0 truncate text-xs text-sidebar-muted-foreground"
+            // The project name keeps its room; a long machine name gives way first.
+            className="min-w-10 shrink-[999] truncate text-end text-xs text-sidebar-muted-foreground"
             dir={textDirection(props.machine)}
           >
             {props.machine}

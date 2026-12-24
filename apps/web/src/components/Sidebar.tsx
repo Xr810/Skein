@@ -4353,7 +4353,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                         }
                         for (const folder of projectFolders) {
-                          const environmentId = sidebarFolderEnvironmentId(folder.group);
+                          const environmentId = sidebarFolderEnvironmentId(folder.group, [
+                            ...folder.threads,
+                            ...folder.hiddenThreads,
+                          ]);
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           items.push(

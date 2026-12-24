@@ -987,13 +987,14 @@ describe("takeThreadsNeedingYou", () => {
 });
 
 describe("sidebarFolderEnvironmentId", () => {
-  it("names a machine only when every project in the folder is on it", () => {
+  it("names a machine only when all the threads, or without any the projects, are on it", () => {
     const remote = EnvironmentId.make("environment-remote");
-    const refs = (...ids: EnvironmentId[]) => ({
-      memberProjectRefs: ids.map((environmentId) => ({ environmentId })),
-    });
-    expect(sidebarFolderEnvironmentId(refs(remote, remote))).toBe(remote);
-    expect(sidebarFolderEnvironmentId(refs(localEnvironmentId, remote))).toBeNull();
+    const on = (...ids: EnvironmentId[]) => ids.map((environmentId) => ({ environmentId }));
+    const spanning = { memberProjectRefs: on(localEnvironmentId, remote) };
+    expect(sidebarFolderEnvironmentId(spanning, on(remote, remote))).toBe(remote);
+    expect(sidebarFolderEnvironmentId(spanning, on(localEnvironmentId, remote))).toBeNull();
+    expect(sidebarFolderEnvironmentId(spanning, [])).toBeNull();
+    expect(sidebarFolderEnvironmentId({ memberProjectRefs: on(remote) }, [])).toBe(remote);
   });
 });
 
