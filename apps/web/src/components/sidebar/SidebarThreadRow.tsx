@@ -881,6 +881,10 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  /** A folder row listed outside its folder: it shows the project icon in place of the indent. */
+  showsProject?: boolean | undefined;
+  /** A one-line folder row that names its machine, when the heading above it cannot. */
+  showsMachine?: boolean | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1972,7 +1976,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                outline ? "ps-3" : inFolder && !props.showsProject && "ps-9",
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1986,11 +1990,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder || !shows("projectIcon") ? null : (
+            {(inFolder && !props.showsProject) || !shows("projectIcon") ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
-                  (!props.isActive || variantAction === "unsettle") &&
+                  !props.showsProject &&
+                    (!props.isActive || variantAction === "unsettle") &&
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
@@ -2014,6 +2019,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
+            {props.showsMachine && !multiline ? compactEnvironment : null}
             {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}

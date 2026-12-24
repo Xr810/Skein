@@ -49,6 +49,8 @@ export function sidebarFolderRowId(projectKey: string) {
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  /** The one machine the folder is on, or null when it spans machines or there is only one. */
+  machine: string | null;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
@@ -163,6 +165,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         >
           {group.displayName}
         </SharedTooltipTrigger>
+        {props.machine ? (
+          <span
+            className="max-w-1/2 min-w-0 truncate text-xs text-sidebar-muted-foreground"
+            dir={textDirection(props.machine)}
+          >
+            {props.machine}
+          </span>
+        ) : null}
         {group.pinned ? (
           <PinIcon
             aria-label={gt`Pinned`}

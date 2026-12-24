@@ -1804,3 +1804,54 @@ describe("sidebar thread project name", () => {
       .toBeInTheDocument();
   });
 });
+
+describe("boring sidebar", () => {
+  it("lists threads that wait on you above the project folders and names each folder's machine", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const server = EnvironmentId.make("server");
+    const local = project("storefront");
+    const remote = { ...project("backend"), environmentId: server };
+    vi.mocked(useProjects).mockReturnValue([local, remote]);
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: local.environmentId, label: "MacBook" },
+      { environmentId: server, label: "Server" },
+    ]);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      threadShell(local.id, 0),
+      {
+        ...threadShell(remote.id, 1),
+        environmentId: server,
+        hasPendingUserInput: true,
+      },
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText("Needs you", { exact: true })).toBeVisible();
+    const rows = () =>
+      Array.from(
+        screen.container.querySelectorAll<HTMLElement>(
+          '[data-testid="sidebar-folder-section-label"], [data-project-folder], [data-thread-item]',
+        ),
+        (row) => row.textContent,
+      );
+    expect(rows()).toEqual([
+      "Needs you",
+      expect.stringContaining("Thread 1"),
+      "Projects",
+      expect.stringMatching(/storefront.*MacBook/),
+      expect.stringContaining("Thread 0"),
+      // Its only thread is listed above, and the folder stays.
+      expect.stringMatching(/backend.*Server/),
+    ]);
+  });
+});

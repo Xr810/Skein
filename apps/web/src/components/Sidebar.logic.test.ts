@@ -33,6 +33,8 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
+  sidebarFolderEnvironmentId,
+  takeThreadsNeedingYou,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -954,6 +956,44 @@ describe("resolveSidebarRouteReveal", () => {
         findThread,
       }),
     ).toEqual({ pendingKey: hiddenKey, hiddenThread: hidden });
+  });
+});
+
+describe("takeThreadsNeedingYou", () => {
+  it("takes questions and unread results, and leaves idle, running and read threads", () => {
+    const thread = (id: string, status: "idle" | "running" | "completed") => ({
+      ...presentThreadShell(localEnvironmentId, {
+        ...makeThreadFixture().source,
+        id: ThreadId.make(id),
+        status,
+        latestRunId: status === "idle" ? null : RunId.make(`run-${id}`),
+        latestRunCompletedAt:
+          status === "completed" ? DateTime.makeUnsafe("2026-06-20T01:00:00.000Z") : null,
+      }),
+    });
+    const threads = [
+      thread("idle", "idle"),
+      thread("running", "running"),
+      thread("unread", "completed"),
+      thread("read", "completed"),
+      { ...thread("question", "idle"), hasPendingUserInput: true },
+    ];
+    const { needsYou, rest } = takeThreadsNeedingYou(threads, (entry) =>
+      entry.id === "unread" ? "2026-06-20T00:30:00.000Z" : "2026-06-20T02:00:00.000Z",
+    );
+    expect(needsYou.map((entry) => entry.id)).toEqual(["unread", "question"]);
+    expect(rest.map((entry) => entry.id)).toEqual(["idle", "running", "read"]);
+  });
+});
+
+describe("sidebarFolderEnvironmentId", () => {
+  it("names a machine only when every project in the folder is on it", () => {
+    const remote = EnvironmentId.make("environment-remote");
+    const refs = (...ids: EnvironmentId[]) => ({
+      memberProjectRefs: ids.map((environmentId) => ({ environmentId })),
+    });
+    expect(sidebarFolderEnvironmentId(refs(remote, remote))).toBe(remote);
+    expect(sidebarFolderEnvironmentId(refs(localEnvironmentId, remote))).toBeNull();
   });
 });
 

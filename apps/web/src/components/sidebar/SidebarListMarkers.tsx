@@ -80,6 +80,8 @@ export function SidebarDragBoundary(props: {
   label: string;
   visible: boolean;
   isDropTarget: boolean;
+  /** The list below has labels of its own, so themes must not add one here. */
+  labelled?: boolean;
 }) {
   return (
     <SortableSidebarMarker
@@ -105,8 +107,23 @@ export function SidebarDragBoundary(props: {
             )}
           />
         </div>
+      ) : props.labelled ? (
+        // Themes title this marker while it is `:empty`.
+        <span hidden />
       ) : null}
     </SortableSidebarMarker>
+  );
+}
+
+/** Names a part of the boring sidebar: the threads that wait on you, then the project folders. */
+export function SidebarFolderSectionLabel(props: { children: ReactNode }) {
+  return (
+    <li
+      data-testid="sidebar-folder-section-label"
+      className="list-none px-(--sidebar-row-content-inset) pt-4 pb-1.5 text-xs font-medium text-sidebar-muted-foreground"
+    >
+      {props.children}
+    </li>
   );
 }
 

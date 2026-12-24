@@ -4,7 +4,10 @@ import {
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
-import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
+import {
+  resolveProjectFolderDot as resolveSidebarFolderDot,
+  type ThreadListSection,
+} from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
   resolveThreadListStatus,
@@ -1152,7 +1155,7 @@ export function resolveWindowTitleThreadStatus(
   }
 }
 
-export { resolveProjectFolderDot as resolveSidebarFolderDot } from "@t3tools/client-runtime/state/thread-list";
+export { resolveSidebarFolderDot };
 
 /**
  * Keys the old per-project sidebar saved folder open state under, most
@@ -1202,6 +1205,30 @@ export function groupSidebarThreadsByProject<
     folderByProject.get(`${thread.environmentId}:${thread.projectId}`)?.threads.push(thread);
   }
   return folders.filter((folder) => folder.threads.length > 0 || keepEmpty(folder.group));
+}
+
+/** Pull the threads that wait on the user out of their folders, in the order they are listed. */
+export function takeThreadsNeedingYou<TThread extends SidebarThreadSummary>(
+  threads: readonly TThread[],
+  lastVisitedAtOf: (thread: TThread) => string | undefined,
+): { needsYou: TThread[]; rest: TThread[] } {
+  const needsYou: TThread[] = [];
+  const rest: TThread[] = [];
+  for (const thread of threads) {
+    const dot = resolveSidebarFolderDot([{ ...thread, lastVisitedAt: lastVisitedAtOf(thread) }]);
+    (dot === null || dot === "working" ? rest : needsYou).push(thread);
+  }
+  return { needsYou, rest };
+}
+
+/** The machine a folder's threads all run on, or null when its projects span machines. */
+export function sidebarFolderEnvironmentId(group: {
+  readonly memberProjectRefs: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
+}): EnvironmentId | null {
+  const [first, ...others] = group.memberProjectRefs;
+  return first && others.every((ref) => ref.environmentId === first.environmentId)
+    ? first.environmentId
+    : null;
 }
 
 export type SidebarTopStatusKind =
