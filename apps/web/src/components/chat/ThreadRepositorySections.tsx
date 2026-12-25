@@ -148,10 +148,11 @@ const RepositorySection = memo(function RepositorySection(props: {
           </div>
         }
       >
-        <Chevron
-          className={cn(THREAD_DETAILS_PANEL_CHEVRON_CLASS, !expandable && "invisible")}
-          aria-hidden
-        />
+        {expandable ? (
+          <Chevron className={THREAD_DETAILS_PANEL_CHEVRON_CLASS} aria-hidden />
+        ) : (
+          <FolderGitIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+        )}
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <span dir={textDirection(props.name)} className="min-w-0 max-w-2/3 truncate">
             {props.name}

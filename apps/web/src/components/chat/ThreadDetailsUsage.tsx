@@ -222,7 +222,10 @@ export function ThreadDetailsUsage({
               }
               className="col-span-3 min-w-0"
             >
-              <CollapsibleTrigger render={<ThreadDetailsControl />} className="group/limits">
+              <CollapsibleTrigger
+                render={<ThreadDetailsControl part="limits" />}
+                className="group/limits"
+              >
                 {driver ? (
                   <ProviderInstanceIcon
                     driverKind={driver}
@@ -257,12 +260,12 @@ export function ThreadDetailsUsage({
                 </span>
                 <span
                   className={cn(
-                    "ms-auto flex items-center gap-2",
+                    "ms-auto flex items-center gap-1",
                     accountLabel ? "shrink-0" : "min-w-0",
                   )}
                 >
-                  <span className="flex min-w-0 items-center gap-2 text-xs font-normal tabular-nums group-aria-expanded/limits:hidden">
-                    <span className="max-w-24 min-w-0 truncate text-muted-foreground">
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal tabular-nums group-aria-expanded/limits:hidden">
+                    <span className="min-w-0 truncate text-2xs tracking-tight text-muted-foreground">
                       {tightest.reading.window.label}
                     </span>
                     <span className={cn("font-medium", limitValueColor(tightest.reading.tone))}>
@@ -278,13 +281,13 @@ export function ThreadDetailsUsage({
                     aria-hidden
                     className={cn(
                       THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                      "-rotate-90 transition-transform group-aria-expanded/limits:rotate-0 motion-reduce:transition-none rtl:group-aria-[expanded=false]/limits:rotate-90",
+                      "size-3.5 -rotate-90 transition-transform group-aria-expanded/limits:rotate-0 motion-reduce:transition-none rtl:group-aria-[expanded=false]/limits:rotate-90",
                     )}
                   />
                 </span>
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <div className="mx-px flex flex-col gap-1 px-2.5 pt-0.5 pb-1.5">
+                <div className="flex flex-col gap-1 px-0.5 pt-0.5 pb-1.5">
                   {limits.flatMap(({ key, reading }) => {
                     const { weeklyMembers } = reading;
                     const props = { anchor: limitsRef, now, showUsed, accountLabel };
@@ -643,7 +646,7 @@ function LimitRow({
             />
           </span>
           {resetLine ? (
-            <span className="font-mono text-2xs/3.5 text-muted-foreground first-letter:uppercase">
+            <span className="truncate font-mono text-3xs/3.5 tracking-tight text-muted-foreground first-letter:uppercase">
               {resetLine}
             </span>
           ) : null}
