@@ -45,6 +45,65 @@ export function agentPlanLabel(accounts: ReadonlyArray<Pick<LimitAccount, "plan"
   return plans.length > 0 ? plans.join(" · ") : null;
 }
 
+/**
+ * Where an account's limits were read from: its signed-in machine names, or its hub source label.
+ */
+export function accountLocationLabel(
+  account: Pick<LimitAccount, "environments" | "sourceLabel">,
+): string | null {
+  if (account.environments.length > 0) {
+    return account.environments.map((environment) => environment.label).join(", ");
+  }
+  return account.sourceLabel?.trim() || null;
+}
+
+/**
+ * Distinguishing label for one account row inside a multi-account card whose header already names
+ * the agent. Uses a custom display name when distinct from the agent name and falls back to the
+ * machine/source name so unmerged accounts without emails stay distinguishable.
+ */
+export function memberAccountLabel(
+  account: Pick<LimitAccount, "displayName" | "email" | "environments" | "sourceLabel">,
+  driverLabel: string,
+): { readonly primary: string | null; readonly location: string | null } {
+  const displayName = account.displayName?.trim() || null;
+  const distinctName =
+    displayName !== null && displayName.toLowerCase() !== driverLabel.trim().toLowerCase()
+      ? displayName
+      : null;
+  const location = accountLocationLabel(account);
+  if (distinctName !== null) return { primary: distinctName, location };
+  if (account.email) return { primary: null, location };
+  if (location !== null) return { primary: location, location: null };
+  return { primary: driverLabel, location: null };
+}
+
+/**
+ * Packs cards into two independent columns by placing each item into whichever column is currently
+ * shorter (ties go to the left column). Preserves relative order within each column and avoids
+ * row-alignment blank areas when one card is much taller than its neighbor.
+ */
+export function packTwoColumns<T>(
+  items: readonly T[],
+  weightOf: (item: T) => number,
+): readonly [readonly T[], readonly T[]] {
+  const left: T[] = [];
+  const right: T[] = [];
+  let leftWeight = 0;
+  let rightWeight = 0;
+  for (const item of items) {
+    const weight = Math.max(1, weightOf(item));
+    if (leftWeight <= rightWeight) {
+      left.push(item);
+      leftWeight += weight;
+    } else {
+      right.push(item);
+      rightWeight += weight;
+    }
+  }
+  return [left, right];
+}
+
 export interface MissingAgentLimits {
   readonly environmentId: EnvironmentId;
   readonly provider: ServerProvider;

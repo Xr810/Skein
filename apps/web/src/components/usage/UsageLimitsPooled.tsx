@@ -42,6 +42,7 @@ import {
 
 import { ensureLocalApi } from "../../localApi";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { useEnvironmentScope } from "../../state/session";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -50,7 +51,9 @@ import {
   collectAgentLimits,
   limitRemainingTone,
   type LimitRemainingTone,
+  memberAccountLabel,
   type MissingAgentLimits,
+  packTwoColumns,
   weeklyForecast,
   weeklyForecastText,
 } from "../chat/agentLimits.logic";
@@ -151,24 +154,30 @@ function AccountAvatar({
   return account.email ? <AccountChip email={account.email} /> : null;
 }
 
-function AccountName({
+function MemberAccountName({
   account,
   className,
 }: {
   readonly account: LimitAccount;
   readonly className?: string;
 }) {
-  if (account.displayName) return <span className={className}>{account.displayName}</span>;
-  if (account.email) {
+  const driverLabel =
+    providerClients.get(account.driver)?.label ??
+    PROVIDER_DISPLAY_NAMES[account.driver] ??
+    String(account.driver);
+  const { primary, location } = memberAccountLabel(account, driverLabel);
+  if (primary === null && account.email) {
     return (
-      <span className={cn("inline-flex min-w-0 items-center", className)}>
+      <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
         <AccountChip email={account.email} />
+        {location ? <span className="truncate">{location}</span> : null}
       </span>
     );
   }
   return (
-    <span className={className}>
-      {providerClients.get(account.driver)?.label ?? String(account.driver)}
+    <span className={cn("inline-flex min-w-0 items-baseline gap-1.5", className)}>
+      <span className="truncate">{primary ?? driverLabel}</span>
+      {location ? <span className="truncate text-muted-foreground/75">{location}</span> : null}
     </span>
   );
 }
@@ -480,7 +489,7 @@ function RedeemableTriggerWithCredits({
       />
       {redeem.busy || redeem.status ? (
         <span role="status" className="text-xs text-muted-foreground">
-          <AccountName account={account} className="font-medium text-foreground" />{" "}
+          <MemberAccountName account={account} className="font-medium text-foreground" />{" "}
           {redeem.busy ? gt`Using reset credit…` : redeem.status}
         </span>
       ) : null}
@@ -525,7 +534,7 @@ function MemberBreakdownRow({
             />
           }
         >
-          <AccountName account={account} className="min-w-0 truncate text-muted-foreground" />
+          <MemberAccountName account={account} className="min-w-0 text-muted-foreground" />
           <span className={cn("shrink-0 font-medium tabular-nums", toneTextClass(tone))}>
             {displayed}%
           </span>
@@ -655,7 +664,7 @@ function PoolWindowBlock({
               key={column.account.key}
               className="flex items-center justify-between gap-2 px-1.5 py-1 text-xs text-muted-foreground"
             >
-              <AccountName account={column.account} className="min-w-0 truncate" />
+              <MemberAccountName account={column.account} className="min-w-0" />
               <span className="shrink-0">{gt`$0 cap`}</span>
             </div>
           ) : null,
@@ -891,6 +900,42 @@ function UnavailableAgentCard({
   );
 }
 
+// Two 400px minimum columns + 14px gap.
+const TWO_COLUMN_MIN_WIDTH = 814;
+
+function useTwoColumnLayout() {
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const [twoColumns, setTwoColumns] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the card container DOM width before paint and updates through ResizeObserver
+  useLayoutEffect(() => {
+    if (!container) return;
+    const measure = () =>
+      setTwoColumns(container.getBoundingClientRect().width >= TWO_COLUMN_MIN_WIDTH);
+    measure();
+    return observeResize(container, measure);
+  }, [container]);
+  return [setContainer, twoColumns] as const;
+}
+
+function estimatePoolCardWeight(pool: LimitPool): number {
+  const windows = displayLimitWindows(pool);
+  const singleAccount = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
+  const hasInlineCredits = Boolean(
+    singleAccount?.redeem && singleAccount.limits.resetCredits?.availableCount,
+  );
+  let weight = 5;
+  for (const window of windows) {
+    weight += 6;
+    if (window.columns.length > 1) {
+      weight += window.columns.length * 3;
+    } else if (window.kind === "weekly") {
+      weight += 2;
+    }
+  }
+  if (hasInlineCredits) weight += 4;
+  return weight;
+}
+
 export function UsageLimitsPooled({
   presentations,
   now,
@@ -904,6 +949,7 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
+  const [setCardsContainer, twoColumns] = useTwoColumnLayout();
   const { pools, missing } = collectAgentLimits(presentations, now);
   const quotaSources = collectHttpQuotaSources(presentations);
   const missingDrivers = new Set(missing.map((entry) => entry.provider.driver));
@@ -933,7 +979,82 @@ export function UsageLimitsPooled({
     ...missing.map((entry) => entry.provider.driver),
   ]);
   const unplacedLinks = externalLinks.filter((link) => !cardDrivers.has(link.driver));
-  const hasCards = pools.length > 0 || missing.length > 0 || quotaSources.length > 0;
+  const cards: ReadonlyArray<{
+    readonly key: string;
+    readonly weight: number;
+    readonly node: ReactNode;
+  }> = [
+    ...pools.map((pool) => ({
+      key: `pool:${pool.driver}`,
+      weight: estimatePoolCardWeight(pool),
+      node: (
+        <AgentLimitCard
+          key={pool.driver}
+          pool={pool}
+          now={now}
+          links={externalLinks.filter((link) => link.driver === pool.driver)}
+        />
+      ),
+    })),
+    ...missing.map((entry) => ({
+      key: `missing:${entry.provider.driver}`,
+      weight: 9,
+      node: (
+        <UnavailableAgentCard
+          key={entry.provider.driver}
+          missing={entry}
+          links={externalLinks.filter((link) => link.driver === entry.provider.driver)}
+        />
+      ),
+    })),
+    ...quotaSources.map((source) => ({
+      key: `quota:${source.key}`,
+      weight:
+        5 +
+        (source.quotaAccounts ?? []).reduce(
+          (sum, account) => sum + 2 + account.windows.length * 6,
+          0,
+        ),
+      node: (
+        <section
+          key={source.key}
+          className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-sidebar p-4.5"
+        >
+          <header className="flex min-w-0 items-center gap-2.5">
+            <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">
+              {source.label}
+            </h3>
+          </header>
+          <div className="flex flex-col gap-3.5">
+            {source.quotaAccounts?.map((account) => (
+              <div key={account.id} className="flex flex-col gap-3">
+                <span className="text-xs font-medium text-muted-foreground">{account.label}</span>
+                {account.windows.map((window) => {
+                  const remaining = remainingPercent(window);
+                  const displayed = usageLimitDisplayPercent(remaining, showUsed);
+                  return (
+                    <WindowMeterBlock
+                      key={window.id}
+                      label={window.label}
+                      remaining={remaining}
+                      displayed={displayed}
+                      showUsed={showUsed}
+                      resetLine={formatResetLine(window, now, timestampFormat, gt, m)}
+                      forecast={weeklyForecast(window, now)}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </section>
+      ),
+    })),
+  ];
+  const hasCards = cards.length > 0;
+  const [leftCards, rightCards] = twoColumns
+    ? packTwoColumns(cards, (card) => card.weight)
+    : [cards, []];
 
   return (
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
@@ -947,58 +1068,25 @@ export function UsageLimitsPooled({
       ) : null}
       {hasCards ? (
         <SegmentPopoverContext value={segmentPopover}>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] items-start gap-3.5">
-            {pools.map((pool) => (
-              <AgentLimitCard
-                key={pool.driver}
-                pool={pool}
-                now={now}
-                links={externalLinks.filter((link) => link.driver === pool.driver)}
-              />
-            ))}
-            {missing.map((entry) => (
-              <UnavailableAgentCard
-                key={entry.provider.driver}
-                missing={entry}
-                links={externalLinks.filter((link) => link.driver === entry.provider.driver)}
-              />
-            ))}
-            {quotaSources.map((source) => (
-              <section
-                key={source.key}
-                className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-sidebar p-4.5"
-              >
-                <header className="flex min-w-0 items-center gap-2.5">
-                  <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">
-                    {source.label}
-                  </h3>
-                </header>
-                <div className="flex flex-col gap-3.5">
-                  {source.quotaAccounts?.map((account) => (
-                    <div key={account.id} className="flex flex-col gap-3">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {account.label}
-                      </span>
-                      {account.windows.map((window) => {
-                        const remaining = remainingPercent(window);
-                        const displayed = usageLimitDisplayPercent(remaining, showUsed);
-                        return (
-                          <WindowMeterBlock
-                            key={window.id}
-                            label={window.label}
-                            remaining={remaining}
-                            displayed={displayed}
-                            showUsed={showUsed}
-                            resetLine={formatResetLine(window, now, timestampFormat, gt, m)}
-                            forecast={weeklyForecast(window, now)}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
+          <div
+            ref={setCardsContainer}
+            data-usage-limits-columns={twoColumns ? "2" : "1"}
+            className={
+              twoColumns ? "grid grid-cols-2 items-start gap-3.5" : "flex flex-col gap-3.5"
+            }
+          >
+            {twoColumns ? (
+              <>
+                <div data-usage-limits-column="0" className="flex min-w-0 flex-col gap-3.5">
+                  {leftCards.map((entry) => entry.node)}
                 </div>
-              </section>
-            ))}
+                <div data-usage-limits-column="1" className="flex min-w-0 flex-col gap-3.5">
+                  {rightCards.map((entry) => entry.node)}
+                </div>
+              </>
+            ) : (
+              cards.map((entry) => entry.node)
+            )}
           </div>
         </SegmentPopoverContext>
       ) : null}

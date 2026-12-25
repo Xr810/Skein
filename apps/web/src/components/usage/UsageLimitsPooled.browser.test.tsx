@@ -173,7 +173,8 @@ describe("UsageLimitsPooled", () => {
       screen.container.querySelectorAll<HTMLElement>("[data-usage-limit-card]"),
       (card) => card.dataset.usageLimitCard,
     );
-    expect(cards).toEqual(["codex", "claudeAgent", "antigravity", "cursor"]);
+    expect(cards).toHaveLength(4);
+    expect(new Set(cards)).toEqual(new Set(["codex", "claudeAgent", "antigravity", "cursor"]));
 
     // Plans appear in headers.
     await expect.element(screen.getByText("ChatGPT Plus")).toBeVisible();
@@ -208,5 +209,164 @@ describe("UsageLimitsPooled", () => {
     // Clicking a Claude window opens the details popover showing both merged machines.
     await screen.getByText("16% left").click();
     await expect.element(page.getByText("MacBook, Server")).toBeVisible();
+  });
+
+  it("packs five unevenly sized cards into two independent columns and labels unmerged OpenCode rows by machine", async () => {
+    const codex = makeProvider(
+      "codex",
+      {
+        windows: [
+          usageWindow({ id: "primary", kind: "session", label: "Session", usedPercent: 30 }),
+          usageWindow({ id: "secondary", kind: "weekly", label: "Weekly", usedPercent: 20 }),
+        ],
+      },
+      { email: "user@example.com", plan: "ChatGPT Pro" },
+    );
+    const claude = makeProvider(
+      "claudeAgent",
+      {
+        windows: [
+          usageWindow({ id: "five_hour", kind: "session", label: "Session", usedPercent: 40 }),
+          usageWindow({ id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 50 }),
+        ],
+      },
+      { email: "user@example.com", plan: "Max" },
+    );
+    const cursor = makeProvider(
+      "cursor",
+      {
+        windows: [
+          usageWindow({
+            id: "autoPercentUsed",
+            kind: "monthly",
+            label: "Cursor Models",
+            usedPercent: 10,
+          }),
+        ],
+      },
+      { email: "user@example.com", plan: "Pro" },
+    );
+    const openCodeWindows = [
+      usageWindow({ id: "go_rolling", kind: "session", label: "Go session", usedPercent: 8 }),
+      usageWindow({ id: "go_weekly", kind: "weekly", label: "Go weekly", usedPercent: 92 }),
+      usageWindow({ id: "go_monthly", kind: "monthly", label: "Go monthly", usedPercent: 45 }),
+    ];
+    // Different API keys / fingerprints on two machines: cannot reliably confirm same account.
+    const openCodeMac = makeProvider("opencode", {
+      credentialFingerprint: "key-mac",
+      windows: openCodeWindows,
+    });
+    const openCodeServer = makeProvider("opencode", {
+      credentialFingerprint: "key-server",
+      windows: openCodeWindows,
+    });
+    const antigravity = makeProvider(
+      "antigravity",
+      {
+        windows: [
+          usageWindow({
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 2,
+          }),
+          usageWindow({
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Gemini · Weekly",
+            usedPercent: 5,
+          }),
+          usageWindow({
+            id: "3p-5h",
+            kind: "session",
+            label: "Claude & GPT · 5-hour",
+            usedPercent: 10,
+          }),
+          usageWindow({
+            id: "3p-weekly",
+            kind: "weekly",
+            label: "Claude & GPT · Weekly",
+            usedPercent: 15,
+          }),
+        ],
+      },
+      { email: "user@example.com", plan: "Google AI Ultra" },
+    );
+
+    const presentations: LimitPresentations = new Map([
+      [
+        EnvironmentId.make("macbook"),
+        {
+          entry: { target: { label: "MacBook" } },
+          serverConfig: { providers: [codex, claude, cursor, openCodeMac, antigravity] },
+        },
+      ],
+      [
+        EnvironmentId.make("server"),
+        {
+          entry: { target: { label: "Server" } },
+          serverConfig: { providers: [openCodeServer] },
+        },
+      ],
+    ]);
+
+    await page.viewport(1120, 900);
+    await using screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <UsageLimitsPooled presentations={presentations} now={now} />
+      </RegistryContext.Provider>,
+    );
+
+    // Wide viewport: 2 independent columns packing Antigravity directly below Grok Build.
+    const grid = screen.container.querySelector<HTMLElement>("[data-usage-limits-columns]");
+    expect(grid?.dataset.usageLimitsColumns).toBe("2");
+    const col0 = Array.from(
+      screen.container.querySelectorAll<HTMLElement>(
+        '[data-usage-limits-column="0"] [data-usage-limit-card]',
+      ),
+      (card) => card.dataset.usageLimitCard,
+    );
+    const col1 = Array.from(
+      screen.container.querySelectorAll<HTMLElement>(
+        '[data-usage-limits-column="1"] [data-usage-limit-card]',
+      ),
+      (card) => card.dataset.usageLimitCard,
+    );
+    expect(col0).toEqual(["codex", "cursor", "antigravity"]);
+    expect(col1).toEqual(["claudeAgent", "opencode"]);
+
+    // Antigravity sits 14px below Grok Build, not pushed down below the tall OpenCode card.
+    const cursorRect = screen.container
+      .querySelector('[data-usage-limit-card="cursor"]')!
+      .getBoundingClientRect();
+    const antigravityRect = screen.container
+      .querySelector('[data-usage-limit-card="antigravity"]')!
+      .getBoundingClientRect();
+    const openCodeRect = screen.container
+      .querySelector('[data-usage-limit-card="opencode"]')!
+      .getBoundingClientRect();
+    expect(Math.round(antigravityRect.top - cursorRect.bottom)).toBe(14);
+    expect(antigravityRect.top).toBeLessThan(openCodeRect.bottom);
+
+    // Unmerged OpenCode rows are labelled by their machine names rather than repeating "OpenCode".
+    const openCodeCard = screen.container.querySelector('[data-usage-limit-card="opencode"]')!;
+    expect(openCodeCard.textContent).toContain("2 accounts");
+    expect(openCodeCard.textContent).toContain("MacBook");
+    expect(openCodeCard.textContent).toContain("Server");
+
+    // Narrow viewport collapses to 1 column in natural agent rank order.
+    await page.viewport(640, 900);
+    await expect
+      .poll(
+        () =>
+          screen.container.querySelector<HTMLElement>("[data-usage-limits-columns]")?.dataset
+            .usageLimitsColumns,
+      )
+      .toBe("1");
+    const narrowOrder = Array.from(
+      screen.container.querySelectorAll<HTMLElement>("[data-usage-limit-card]"),
+      (card) => card.dataset.usageLimitCard,
+    );
+    expect(narrowOrder).toEqual(["codex", "claudeAgent", "cursor", "opencode", "antigravity"]);
   });
 });

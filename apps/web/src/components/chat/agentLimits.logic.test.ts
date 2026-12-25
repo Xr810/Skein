@@ -9,10 +9,13 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  accountLocationLabel,
   agentPlanLabel,
   collectAgentLimits,
   collectOtherAgentLimits,
   limitRemainingTone,
+  memberAccountLabel,
+  packTwoColumns,
   weeklyForecast,
   weeklyForecastText,
 } from "./agentLimits.logic";
@@ -172,5 +175,80 @@ describe("agentPlanLabel", () => {
     expect(agentPlanLabel([{ plan: undefined }, { plan: "  " }])).toBeNull();
     expect(agentPlanLabel([{ plan: "Max" }, { plan: "Max" }])).toBe("Max");
     expect(agentPlanLabel([{ plan: "Pro" }, { plan: "Max" }])).toBe("Pro · Max");
+  });
+});
+
+describe("memberAccountLabel", () => {
+  it("uses machine names when an unmerged account has no email or distinct display name", () => {
+    expect(
+      memberAccountLabel(
+        {
+          displayName: "OpenCode",
+          email: undefined,
+          environments: [{ environmentId: EnvironmentId.make("mac"), label: "MacBook" }],
+          sourceLabel: null,
+        },
+        "OpenCode",
+      ),
+    ).toEqual({ primary: "MacBook", location: null });
+
+    expect(
+      memberAccountLabel(
+        {
+          displayName: null,
+          email: undefined,
+          environments: [{ environmentId: EnvironmentId.make("vps"), label: "Server" }],
+          sourceLabel: null,
+        },
+        "OpenCode",
+      ),
+    ).toEqual({ primary: "Server", location: null });
+  });
+
+  it("keeps custom names and emails alongside the machine name", () => {
+    expect(
+      memberAccountLabel(
+        {
+          displayName: "Work",
+          email: undefined,
+          environments: [{ environmentId: EnvironmentId.make("mac"), label: "MacBook" }],
+          sourceLabel: null,
+        },
+        "OpenCode",
+      ),
+    ).toEqual({ primary: "Work", location: "MacBook" });
+
+    expect(
+      memberAccountLabel(
+        {
+          displayName: null,
+          email: "user@example.com",
+          environments: [{ environmentId: EnvironmentId.make("mac"), label: "MacBook" }],
+          sourceLabel: null,
+        },
+        "Claude",
+      ),
+    ).toEqual({ primary: null, location: "MacBook" });
+  });
+
+  it("reads hub source labels when there are no local environments", () => {
+    expect(accountLocationLabel({ environments: [], sourceLabel: "Server · CLI Proxy" })).toBe(
+      "Server · CLI Proxy",
+    );
+  });
+});
+
+describe("packTwoColumns", () => {
+  it("packs five cards of varying heights into balanced independent columns", () => {
+    const cards = [
+      { id: "codex", h: 19 },
+      { id: "claude", h: 19 },
+      { id: "grok", h: 11 },
+      { id: "opencode", h: 41 },
+      { id: "antigravity", h: 33 },
+    ];
+    const [left, right] = packTwoColumns(cards, (card) => card.h);
+    expect(left.map((card) => card.id)).toEqual(["codex", "grok", "antigravity"]);
+    expect(right.map((card) => card.id)).toEqual(["claude", "opencode"]);
   });
 });
