@@ -4,6 +4,8 @@ import {
   collectLimitPools,
   displayLimitWindows,
   elapsedShare,
+  type LimitAccount,
+  type LimitPool,
   type LimitPoolWindow,
   type LimitPresentations,
   providersWithLimits,
@@ -13,6 +15,8 @@ import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../usage/usageProviders";
 
 type Driver = ServerProvider["driver"];
 
+export type LimitRemainingTone = "error" | "warning" | null;
+
 /** Agents list in the Usage page's order; agents it does not know go last. */
 export function agentRank(driver: Driver | undefined): number {
   const index = PROVIDER_ORDER.findIndex(
@@ -21,26 +25,66 @@ export function agentRank(driver: Driver | undefined): number {
   return index === -1 ? PROVIDER_ORDER.length : index;
 }
 
+/** Threshold tones by percent remaining: <=10% red, <=20% amber, otherwise neutral. */
+export function limitRemainingTone(left: number): LimitRemainingTone {
+  if (left <= 10) return "error";
+  if (left <= 20) return "warning";
+  return null;
+}
+
+/** Unique subscription plan names across an agent's accounts, joined for card headers. */
+export function agentPlanLabel(accounts: ReadonlyArray<Pick<LimitAccount, "plan">>): string | null {
+  const plans = [
+    ...new Set(
+      accounts.flatMap((account) => {
+        const plan = account.plan?.trim();
+        return plan ? [plan] : [];
+      }),
+    ),
+  ];
+  return plans.length > 0 ? plans.join(" · ") : null;
+}
+
+export interface MissingAgentLimits {
+  readonly environmentId: EnvironmentId;
+  readonly provider: ServerProvider;
+}
+
+export interface AgentLimitsSummary {
+  readonly pools: readonly LimitPool[];
+  /** Agents that should have limits, but wait for usage access or failed to read them. */
+  readonly missing: readonly MissingAgentLimits[];
+}
+
 export interface OtherAgentLimits {
   readonly windows: ReadonlyArray<{ readonly driver: Driver; readonly window: LimitPoolWindow }>;
   /** Agents that should have limits, but wait for usage access or failed to read them. */
-  readonly missing: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly provider: ServerProvider;
-  }>;
+  readonly missing: readonly MissingAgentLimits[];
 }
 
-/** Limits of every agent that `shownDrivers` leaves out, from all connected machines. */
-export function collectOtherAgentLimits(
+/** Limits of every agent from all connected machines, merging the same account across machines. */
+export function collectAgentLimits(
   presentations: LimitPresentations,
-  shownDrivers: ReadonlySet<Driver>,
   now: number,
-): OtherAgentLimits {
+  excludedDrivers: ReadonlySet<Driver> = new Set(),
+): AgentLimitsSummary {
+  const { pools, missing } = collectAgentLimitsRaw(presentations, now, excludedDrivers);
+  return {
+    pools: [...pools].sort((left, right) => agentRank(left.driver) - agentRank(right.driver)),
+    missing,
+  };
+}
+
+function collectAgentLimitsRaw(
+  presentations: LimitPresentations,
+  now: number,
+  excludedDrivers: ReadonlySet<Driver>,
+): AgentLimitsSummary {
   const pools = collectLimitPools(collectLimitAccounts(presentations), now).filter(
-    (pool) => !shownDrivers.has(pool.driver),
+    (pool) => !excludedDrivers.has(pool.driver),
   );
-  const seen = new Set([...shownDrivers, ...pools.map((pool) => pool.driver)]);
-  const missing: Array<OtherAgentLimits["missing"][number]> = [];
+  const seen = new Set([...excludedDrivers, ...pools.map((pool) => pool.driver)]);
+  const missing: MissingAgentLimits[] = [];
   for (const [environmentId, presentation] of presentations) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
@@ -50,13 +94,22 @@ export function collectOtherAgentLimits(
       missing.push({ environmentId, provider });
     }
   }
+  missing.sort((left, right) => agentRank(left.provider.driver) - agentRank(right.provider.driver));
+  return { pools, missing };
+}
+
+/** Limits of every agent that `shownDrivers` leaves out, from all connected machines. */
+export function collectOtherAgentLimits(
+  presentations: LimitPresentations,
+  shownDrivers: ReadonlySet<Driver>,
+  now: number,
+): OtherAgentLimits {
+  const { pools, missing } = collectAgentLimitsRaw(presentations, now, shownDrivers);
   return {
     windows: pools.flatMap((pool) =>
       displayLimitWindows(pool).map((window) => ({ driver: pool.driver, window })),
     ),
-    missing: missing.sort(
-      (left, right) => agentRank(left.provider.driver) - agentRank(right.provider.driver),
-    ),
+    missing,
   };
 }
 

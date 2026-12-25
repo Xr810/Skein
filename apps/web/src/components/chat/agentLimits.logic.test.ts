@@ -8,7 +8,14 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectOtherAgentLimits, weeklyForecast, weeklyForecastText } from "./agentLimits.logic";
+import {
+  agentPlanLabel,
+  collectAgentLimits,
+  collectOtherAgentLimits,
+  limitRemainingTone,
+  weeklyForecast,
+  weeklyForecastText,
+} from "./agentLimits.logic";
 
 const now = Date.parse("2026-12-24T12:00:00.000Z");
 const checkedAt = "2026-12-24T11:59:00.000Z";
@@ -119,5 +126,51 @@ describe("weeklyForecast", () => {
 
   it("skips windows that are not weekly", () => {
     expect(text({ ...weekly(59, 78), kind: "session" })).toBeNull();
+  });
+});
+
+describe("collectAgentLimits", () => {
+  it("orders agents by Usage page rank, merges same account across machines, and lists unavailable agents", () => {
+    const claude = agent("claudeAgent", { windows: [weekly(59, 78)] }, "a@example.com");
+    const { pools, missing } = collectAgentLimits(
+      machines(
+        [
+          agent("antigravity", { windows: [weekly(10, 48)] }, "g@example.com"),
+          claude,
+          agent("cursor", { unavailable: { reason: "probeFailed" } }),
+        ],
+        [
+          claude,
+          agent("codex", { windows: [weekly(23, 122)] }, "c@example.com"),
+          agent("opencode", { unavailable: { reason: "unsupported" } }),
+        ],
+      ),
+      now,
+    );
+    expect(pools.map((pool) => pool.driver)).toEqual(["codex", "claudeAgent", "antigravity"]);
+    expect(pools[1]?.accounts).toHaveLength(1);
+    expect(pools[1]?.accounts[0]?.environments).toHaveLength(2);
+    expect(missing.map(({ provider }) => provider.driver)).toEqual(["cursor"]);
+  });
+});
+
+describe("limitRemainingTone", () => {
+  it.each([
+    [0, "error"],
+    [10, "error"],
+    [11, "warning"],
+    [20, "warning"],
+    [21, null],
+    [100, null],
+  ] as const)("maps %i%% left to %s", (left, expected) => {
+    expect(limitRemainingTone(left)).toBe(expected);
+  });
+});
+
+describe("agentPlanLabel", () => {
+  it("deduplicates and joins non-empty plans", () => {
+    expect(agentPlanLabel([{ plan: undefined }, { plan: "  " }])).toBeNull();
+    expect(agentPlanLabel([{ plan: "Max" }, { plan: "Max" }])).toBe("Max");
+    expect(agentPlanLabel([{ plan: "Pro" }, { plan: "Max" }])).toBe("Pro · Max");
   });
 });
