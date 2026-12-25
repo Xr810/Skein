@@ -180,6 +180,7 @@ export function ThreadDetailsUsage({
       headingId="thread-details-usage-heading"
       title={gt`Usage limits`}
       showHeading={false}
+      data-thread-details-usage-panel
       data-thread-details-compact-rows={
         limits?.needsUsageAccess || rows.length === 0 ? true : undefined
       }
