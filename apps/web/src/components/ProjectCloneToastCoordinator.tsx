@@ -26,6 +26,8 @@ import {
   useProjectCloneToastHolds,
 } from "../state/projectClones";
 import { sourceControlEnvironment } from "../state/sourceControl";
+import { finishMainChatClone } from "../state/mainChat";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { toastManager } from "./ui/toast";
@@ -112,6 +114,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
         toasts.current.delete(clone.projectId);
       };
       const ref = { environmentId, projectId: clone.projectId };
+      if (clone.phase === "done") finishMainChatClone(appAtomRegistry, ref);
       if (isViewingProjectDraft(clone.projectId)) {
         silenceProjectCloneToasts(ref);
         closeToast();

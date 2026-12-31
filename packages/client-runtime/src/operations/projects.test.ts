@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   type SourceControlDiscoveryResult,
   SourceControlProviderKind,
@@ -8,6 +10,7 @@ import * as Option from "effect/Option";
 
 import {
   findExistingAddProject,
+  mainChatCommands,
   getCloneDestinationForPickedFolder,
   getCloneDestinationPath,
   getCloneDirectoryLeafName,
@@ -18,6 +21,70 @@ import {
   resolveAddProjectEnvironment,
 } from "./projects.ts";
 import type { EnvironmentProject } from "../state/models.ts";
+
+describe("new project main chat", () => {
+  const claude: ServerProvider = {
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    enabled: true,
+    installed: true,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    version: null,
+    models: [{ slug: "claude-opus-5-6", name: "Opus", isCustom: false, capabilities: {} }],
+    skills: [],
+    slashCommands: [],
+  };
+  const projectId = ProjectId.make("project-a");
+
+  it("launches one fixed-title Auto turn and pins the very same thread across retries", () => {
+    const commands = mainChatCommands(projectId, [claude]);
+    if (!commands) throw new Error("Expected Claude");
+    const { start, pin } = commands;
+    const settings = {
+      modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-6" },
+      runtimeMode: "auto",
+      interactionMode: "default",
+    };
+    expect(start).toMatchObject(settings);
+    expect(start.titleSeed).toBeUndefined();
+    expect(start.bootstrap?.createThread).toMatchObject({
+      ...settings,
+      projectId,
+      title: "主对话",
+    });
+    expect(
+      start.message.text.startsWith(
+        "你是这个 T3 项目的主对话，负责规划、拆任务、派活、检查和汇总。",
+      ),
+    ).toBe(true);
+    expect(pin.threadId).toBe(start.threadId);
+    const replay = mainChatCommands(projectId, [claude]);
+    expect(replay?.pin).toEqual(pin);
+    expect(replay?.start.commandId).toBe(start.commandId);
+    expect(replay?.start.message).toEqual(start.message);
+    expect(mainChatCommands(ProjectId.make("project-b"), [claude])?.start.threadId).not.toBe(
+      start.threadId,
+    );
+  });
+
+  it("never falls back to another account, provider or model", () => {
+    expect(mainChatCommands(projectId, [])).toBeNull();
+    expect(
+      mainChatCommands(projectId, [
+        { ...claude, enabled: false },
+        { ...claude, installed: false },
+        { ...claude, status: "error" },
+        { ...claude, availability: "unavailable" },
+        { ...claude, auth: { status: "unauthenticated" } },
+        { ...claude, driver: ProviderDriverKind.make("codex") },
+        { ...claude, instanceId: ProviderInstanceId.make("other") },
+        { ...claude, models: [] },
+      ]),
+    ).toBeNull();
+  });
+});
 
 describe("add project shared logic", () => {
   it("routes owner/repository shorthand to GitHub over HTTPS", () => {

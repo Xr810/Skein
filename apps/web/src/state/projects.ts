@@ -21,6 +21,10 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
+import { startMainChat } from "./mainChat";
+import type { AtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
 
 export const environmentProjects = createEnvironmentProjectAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
@@ -75,9 +79,43 @@ export function useProjectIconFallbacks(
   return matches ?? EMPTY_ICON_FALLBACKS;
 }
 
-export const projectEnvironment = createProjectEnvironmentAtoms(connectionAtomRuntime, {
+function withMainChat<W extends { readonly environmentId: EnvironmentId }, A, E>(
+  command: AtomCommand<W, A, E>,
+  projectId: (result: A, target: W) => ProjectId | null,
+): AtomCommand<W, A, E> {
+  return {
+    ...command,
+    run: (registry, target) => {
+      const existing = registry.get(environmentProjects.projectRefsAtom);
+      return command.run(registry, target).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            const id = projectId(result, target);
+            if (
+              id !== null &&
+              !existing.some(
+                (ref) => ref.environmentId === target.environmentId && ref.projectId === id,
+              )
+            )
+              void startMainChat(registry, { environmentId: target.environmentId, projectId: id });
+          }),
+        ),
+      );
+    },
+  };
+}
+
+const commands = createProjectEnvironmentAtoms(connectionAtomRuntime, {
   projectAtom: environmentProjects.projectAtom,
 });
+export const projectEnvironment = {
+  ...commands,
+  create: withMainChat(commands.create, (project, target) =>
+    project.id === target.input.projectId ? project.id : null,
+  ),
+  createFromThread: withMainChat(commands.createFromThread, (project) => project.projectId),
+  createNew: withMainChat(commands.createNew, (project) => project.projectId),
+};
 export const projectContentSearch = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:projects:search-contents",
   tag: WS_METHODS.projectsSearchContents,
