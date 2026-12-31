@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -77,6 +78,67 @@ export function nextPoolReset(window: LimitPoolWindow, now: number) {
   return (
     window.resets.find((reset) => reset.at > now && (!pooled || reset.restoresPercent > 0)) ?? null
   );
+}
+
+type UsageWindow = ServerProviderUsageWindow | LimitPoolWindow;
+
+function windowMinutes(window: UsageWindow) {
+  const duration =
+    "members" in window
+      ? window.members.find((member) => member.window.windowDurationMins)?.window.windowDurationMins
+      : window.windowDurationMins;
+  if (duration) return duration;
+  switch (window.kind) {
+    case "session":
+      return 5 * 60;
+    case "weekly":
+      return 7 * 24 * 60;
+    case "monthly":
+      return 30 * 24 * 60;
+    case "other":
+      return Infinity;
+  }
+}
+
+function resetTime(window: UsageWindow, now: number) {
+  if ("members" in window) return nextPoolReset(window, now)?.at ?? Infinity;
+  const at = window.resetsAt && Date.parse(window.resetsAt);
+  return at && at > now ? at : Infinity;
+}
+
+export function primaryUsageWindow<T extends { readonly window: UsageWindow }>(
+  rows: readonly T[],
+  now: number,
+) {
+  return rows.reduce((best, row) => {
+    const minutes = windowMinutes(row.window);
+    const shortest = windowMinutes(best.window);
+    if (minutes !== shortest) return minutes < shortest ? row : best;
+    return minutes === Infinity && resetTime(row.window, now) < resetTime(best.window, now)
+      ? row
+      : best;
+  });
+}
+
+export function poolResetCredits(windows: readonly LimitPoolWindow[]) {
+  const accounts = new Map(
+    windows.flatMap((window) =>
+      window.columns.map(({ account }) => [account.key, account] as const),
+    ),
+  );
+  return [...accounts.values()].flatMap((account, index) => {
+    const credits = account.limits.resetCredits?.availableCount;
+    return credits === undefined
+      ? []
+      : [
+          {
+            key: account.key,
+            label:
+              accounts.size > 1 ? account.displayName || account.email || `#${index + 1}` : null,
+            credits,
+          },
+        ];
+  });
 }
 
 function hubPool(

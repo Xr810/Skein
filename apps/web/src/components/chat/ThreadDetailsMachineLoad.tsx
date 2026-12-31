@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { percentOf } from "@t3tools/client-runtime/host-storage";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -8,14 +8,12 @@ import type {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
-import { RefreshCwIcon } from "lucide-react";
 import { type ReactNode, use, useState, useSyncExternalStore } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
-import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -49,76 +47,65 @@ function MachineLoadRow({
   tone,
   value,
   tooltip,
-  action,
 }: {
   readonly label: string;
   readonly fill: number | null;
   readonly tone: UsageTone;
   readonly value: string;
   readonly tooltip: ReactNode;
-  readonly action?: ReactNode;
 }) {
   const gt = useGT();
   return (
-    <div className="grid min-w-0 grid-cols-[fit-content(45%)_auto_minmax(0,1fr)] items-center gap-x-1">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <div
-              role="img"
-              tabIndex={0}
-              aria-label={gt`${{ label }}: ${{ value }}`}
-              className="relative col-span-full row-start-1 grid min-h-8 grid-cols-subgrid items-center overflow-hidden rounded-md bg-foreground/5 px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:outline"
-            />
-          }
-        >
-          {fill !== null ? (
-            <span
-              aria-hidden
-              className={cn(
-                "absolute inset-y-0 start-0 forced-colors:bg-[Highlight]",
-                tone === "error"
-                  ? "bg-error/25"
-                  : tone === "warning"
-                    ? "bg-warning/25"
-                    : "bg-foreground/10",
-              )}
-              style={{ width: `${fill}%` }}
-            />
-          ) : null}
-          <span className="relative wrap-anywhere text-foreground/80">{label}</span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <div
+            role="img"
+            tabIndex={0}
+            aria-label={gt`${{ label }}: ${{ value }}`}
+            className="relative grid min-h-8 min-w-0 grid-cols-[fit-content(45%)_minmax(0,1fr)] items-center gap-x-1 overflow-hidden rounded-md bg-foreground/5 px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:outline"
+          />
+        }
+      >
+        {fill !== null ? (
           <span
+            aria-hidden
             className={cn(
-              "relative col-start-3 text-end font-medium text-balance wrap-anywhere tabular-nums",
+              "absolute inset-y-0 start-0 forced-colors:bg-[Highlight]",
               tone === "error"
-                ? "text-error-foreground"
+                ? "bg-error/25"
                 : tone === "warning"
-                  ? "text-warning-foreground"
-                  : fill === null && "text-muted-foreground",
+                  ? "bg-warning/25"
+                  : "bg-foreground/10",
             )}
-          >
-            {value}
-          </span>
-        </TooltipTrigger>
-        <TooltipPopup side="left" sideOffset={16}>
-          <div className="flex flex-col gap-0.5">{tooltip}</div>
-        </TooltipPopup>
-      </Tooltip>
-      {action ? (
-        <div className="relative col-start-2 row-start-1 opacity-0 group-hover/load:opacity-100 group-focus-within/load:opacity-100 pointer-coarse:opacity-100">
-          {action}
-        </div>
-      ) : null}
-    </div>
+            style={{ width: `${fill}%` }}
+          />
+        ) : null}
+        <span className="relative wrap-anywhere text-foreground/80">{label}</span>
+        <span
+          className={cn(
+            "relative text-end text-balance wrap-anywhere tabular-nums",
+            tone === "error"
+              ? "text-error-foreground"
+              : tone === "warning"
+                ? "text-warning-foreground"
+                : fill === null && "text-muted-foreground",
+          )}
+        >
+          {value}
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup side="left" sideOffset={16}>
+        <div className="flex flex-col gap-0.5">{tooltip}</div>
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 
 /** CPU and memory on the machine the thread runs on. */
 export function ThreadDetailsMachineLoad({
   environmentId,
-  manual = false,
 }: {
-  manual?: boolean;
   readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
@@ -129,13 +116,9 @@ export function ThreadDetailsMachineLoad({
     readServerDocumentVisible,
   );
   const pollingActive = !hiddenThread && documentVisible;
-  const resources = serverEnvironment.hostResources({ environmentId, input: {} });
-  const refresh = useAtomRefresh(resources);
   const result = useAtomValue(
     pollingActive
-      ? manual
-        ? resources
-        : serverEnvironment.liveHostResources({ environmentId, input: {} })
+      ? serverEnvironment.liveHostResources({ environmentId, input: {} })
       : IDLE_HOST_RESOURCES_ATOM,
   );
   const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
@@ -150,17 +133,7 @@ export function ThreadDetailsMachineLoad({
   const sample = result._tag === "Success" ? result.value : null;
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
-  if (!connected) return null;
-  const reload = manual ? (
-    <Button variant="ghost-muted" size="icon-xs" aria-label={gt`Refresh`} onClick={refresh}>
-      <RefreshCwIcon aria-hidden />
-    </Button>
-  ) : null;
-  if (sample === null || sample === staleSample) {
-    return reload && (result._tag === "Failure" || sample !== null) ? (
-      <div className="flex justify-end px-2">{reload}</div>
-    ) : null;
-  }
+  if (!connected || sample === null || sample === staleSample) return null;
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const cpuPercent = snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization);
@@ -172,10 +145,9 @@ export function ThreadDetailsMachineLoad({
       title={gt`Machine load`}
       showHeading={false}
     >
-      <div className="group/load flex flex-col gap-2 px-1.5 py-1 text-xs">
+      <div className="flex flex-col gap-2 px-1.5 py-1">
         <MachineLoadRow
           label={gt({ context: "machine load row label" })`CPU`}
-          action={reload}
           fill={cpuPercent}
           tone={loadTone(snapshot.cpuUtilization, pressure?.cpu)}
           value={cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`}

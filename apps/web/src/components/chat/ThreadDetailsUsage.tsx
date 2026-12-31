@@ -48,12 +48,13 @@ import {
   weeklyForecastText,
 } from "./agentLimits.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   nextPoolReset,
   poolSources,
+  poolResetCredits,
+  primaryUsageWindow,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
@@ -144,15 +145,15 @@ export function ThreadDetailsUsage({
   const groups = Object.entries(
     Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
-    const limits = group.map(({ key, window }) => ({
-      key,
-      reading: limitReading(window, now, showUsed),
-    }));
-    // A closed agent shows the window that runs out first.
-    const tightest = limits.reduce((low, limit) =>
-      limit.reading.left < low.reading.left ? limit : low,
-    );
-    return { key, group, limits, tightest };
+    const first = primaryUsageWindow(group, now);
+    const primary = limitReading(first.window, now, showUsed);
+    const ordered = [first, ...group.filter((row) => row !== first)];
+    const credits = primary.pool
+      ? poolResetCredits(group.flatMap(({ window }) => ("members" in window ? [window] : [])))
+      : first.accountLabel === undefined && limits?.resetCredits
+        ? [{ key, label: null, credits: limits.resetCredits.availableCount }]
+        : [];
+    return { key, first, primary, ordered, credits };
   });
   const [saved, setCollapsed] = useLocalStorage(
     `t3code:thread-details:collapsed-limits:${JSON.stringify([environmentId, providerInstanceId])}`,
@@ -182,7 +183,7 @@ export function ThreadDetailsUsage({
     >
       <div
         ref={limitsRef}
-        className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 gap-y-1 text-xs"
+        className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 gap-y-2 px-1.5 py-1 text-xs"
       >
         {limits?.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
@@ -201,47 +202,55 @@ export function ThreadDetailsUsage({
             opensUsage
           />
         ) : null}
-        {groups.map(({ key, group, limits, tightest }) => {
-          const { driver, accountLabel, window: first } = group[0];
-          const pool = "members" in first ? first : null;
+        {groups.map(({ key, first, primary, ordered, credits }) => {
+          const { driver, accountLabel } = first;
+          const { pool } = primary;
           const label =
             (driver === provider?.driver && !pool && provider?.displayName?.trim()) ||
             (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
           const count = pool?.columns.length ?? 1;
-          const current = driver === provider?.driver;
+          const props = { anchor: limitsRef, now, showUsed, accountLabel };
           return (
             <Collapsible
               key={key}
-              open={!(collapsed[key] ?? !current)}
+              open={collapsed[key] === false}
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }
               className="col-span-3 min-w-0"
             >
-              <CollapsibleTrigger
-                render={<ThreadDetailsControl part="limits" />}
-                className="group/limits"
-              >
-                {driver ? (
-                  <ProviderInstanceIcon
-                    driverKind={driver}
-                    displayName={label}
-                    iconClassName="size-4"
-                  />
-                ) : null}
-                <span
-                  className={cn(
-                    "flex items-baseline gap-1.5",
-                    accountLabel ? "min-w-0" : "shrink-0",
-                  )}
-                >
-                  <span className={cn("truncate", current && "font-semibold")}>{label}</span>
+              <CollapsibleTrigger className="group/limits relative flex w-full items-center rounded-md text-start outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <LimitBar reading={primary} primary>
+                  {driver ? (
+                    <ProviderInstanceIcon
+                      driverKind={driver}
+                      displayName={label}
+                      iconClassName="size-4"
+                    />
+                  ) : null}
+                  <span className="truncate" dir="auto">
+                    {label}
+                  </span>
                   {accountLabel ? (
-                    <span className="truncate text-xs font-normal text-muted-foreground">
+                    <span className="truncate" dir="auto">
                       {accountLabel}
                     </span>
-                  ) : count > 1 ? (
-                    <span className="hidden truncate text-xs font-normal text-muted-foreground group-aria-expanded/limits:inline">
+                  ) : null}
+                </LimitBar>
+                <span className="absolute end-2">
+                  <ChevronDownIcon
+                    aria-hidden
+                    className={cn(
+                      THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                      "size-3.5 -rotate-90 transition-transform group-aria-expanded/limits:rotate-0 motion-reduce:transition-none rtl:group-aria-[expanded=false]/limits:rotate-90",
+                    )}
+                  />
+                </span>
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <div className="flex flex-col gap-1 pt-0.5 pb-1.5">
+                  {count > 1 ? (
+                    <span className="px-2 text-muted-foreground">
                       {m(
                         msg`${plural(
                           { count },
@@ -253,44 +262,36 @@ export function ThreadDetailsUsage({
                       )}
                     </span>
                   ) : null}
-                </span>
-                <span
-                  className={cn(
-                    "ms-auto flex items-center gap-1",
-                    accountLabel ? "shrink-0" : "min-w-0",
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal tabular-nums group-aria-expanded/limits:hidden">
-                    <span className="min-w-0 truncate text-2xs tracking-tight text-muted-foreground">
-                      {tightest.reading.window.label}
+                  <LimitRow {...props} reading={primary} primary />
+                  {credits.map(({ key, label, credits }) => (
+                    <span
+                      key={key}
+                      className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground tabular-nums"
+                    >
+                      {label?.includes("@") ? (
+                        <AccountChip email={label} />
+                      ) : label ? (
+                        <bdi className="truncate">{label}</bdi>
+                      ) : null}
+                      <span className="shrink-0">{gt`${plural(
+                        { count: credits },
+                        {
+                          one: part`${{ count: credits }} reset credit banked`,
+                          other: part`${{ count: credits }} reset credits banked`,
+                        },
+                      )}`}</span>
                     </span>
-                    <span className={cn("font-medium", limitValueColor(tightest.reading.tone))}>
-                      {tightest.reading.displayed}%
-                    </span>
-                  </span>
-                  <span className="sr-only group-aria-expanded/limits:hidden">
-                    {showUsed
-                      ? gt({ context: "consumed usage" })`Used`
-                      : gt({ context: "remaining usage" })`Left`}
-                  </span>
-                  <ChevronDownIcon
-                    aria-hidden
-                    className={cn(
-                      THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                      "size-3.5 -rotate-90 transition-transform group-aria-expanded/limits:rotate-0 motion-reduce:transition-none rtl:group-aria-[expanded=false]/limits:rotate-90",
-                    )}
-                  />
-                </span>
-              </CollapsibleTrigger>
-              <CollapsiblePanel>
-                <div className="flex flex-col gap-1 px-0.5 pt-0.5 pb-1.5">
-                  {limits.flatMap(({ key, reading }) => {
-                    const { weeklyMembers } = reading;
-                    const props = { anchor: limitsRef, now, showUsed, accountLabel };
-                    if (!weeklyMembers) {
-                      return <LimitRow key={key} {...props} reading={reading} />;
+                  ))}
+                  {ordered.flatMap((row) => {
+                    const { key } = row;
+                    const reading =
+                      row === first ? primary : limitReading(row.window, now, showUsed);
+                    if (!reading.weeklyMembers) {
+                      return row === first
+                        ? []
+                        : [<LimitRow key={key} {...props} reading={reading} />];
                     }
-                    return weeklyMembers.map((member) => (
+                    return reading.weeklyMembers.map((member) => (
                       <LimitRow
                         key={JSON.stringify([key, member.account.key])}
                         {...props}
@@ -423,7 +424,62 @@ function limitValueColor(tone: UsageTone) {
       : "text-foreground";
 }
 
+function LimitBar({
+  reading,
+  primary = false,
+  children,
+}: {
+  readonly reading: ReturnType<typeof limitReading>;
+  readonly primary?: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { window, left, tone, timeLeft, ahead } = reading;
+  return (
+    <span
+      className={cn(
+        "relative flex min-h-8 w-full items-center justify-between gap-1.5 overflow-hidden rounded-md bg-foreground/5 px-2 py-1 text-xs font-medium forced-colors:outline",
+        primary && "pe-7",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-y-0 start-0 forced-colors:bg-[Highlight]",
+          tone === "error"
+            ? "bg-error/25"
+            : tone === "warning"
+              ? "bg-warning/25"
+              : "bg-foreground/10",
+        )}
+        style={{ width: `${left}%` }}
+      />
+      {timeLeft !== null ? (
+        <span
+          aria-hidden
+          className="absolute inset-y-0 border-s border-dashed border-foreground/40"
+          style={{ insetInlineStart: `${timeLeft}%` }}
+        />
+      ) : null}
+      <span className="relative flex min-w-0 items-center gap-1.5 text-foreground/80">
+        {children}
+        <span className="truncate">{window.label}</span>
+      </span>
+      <span
+        className={cn(
+          "relative inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
+          limitValueColor(tone),
+        )}
+      >
+        {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
+        {left}%<span className="sr-only">{gt({ context: "remaining usage" })`Left`}</span>
+      </span>
+    </span>
+  );
+}
+
 function LimitRow({
+  primary = false,
   anchor,
   reading,
   member,
@@ -431,6 +487,7 @@ function LimitRow({
   accountLabel,
   showUsed,
 }: {
+  readonly primary?: boolean;
   readonly anchor: RefObject<HTMLDivElement | null>;
   readonly reading: ReturnType<typeof limitReading>;
   readonly member?: LimitPoolMember;
@@ -441,7 +498,7 @@ function LimitRow({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const { window, pool, left, displayed, pace, timeLeft, next, ahead, tone } = reading;
+  const { window, pool, left, displayed, pace, timeLeft, next } = reading;
   const accounts = pool?.members.length ?? 1;
   const from = member ? poolSources({ members: [member] }) : pool && poolSources(pool);
   const name = member?.account.displayName ?? member?.account.email;
@@ -500,62 +557,39 @@ function LimitRow({
             // A description is only read on focus, so NVDA browse mode would skip these details.
             aria-label={[
               accounts > 1 ? title : gt`${{ label: window.label }}: ${{ value: ariaValue }}`,
+              ...(showUsed ? [gt`${{ left }}% left`] : []),
               ...timing,
               ...(account ? [account] : []),
             ].join(". ")}
-            className="block rounded-md px-1 py-1 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06]"
+            className="block rounded-md py-1 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06]"
           />
         }
       >
         {/* One wrapper: themes style this link's direct children as the stock row. */}
         <span className="flex flex-col gap-1">
-          <span className="relative flex min-h-8 w-full items-center justify-between gap-2 overflow-hidden rounded-md bg-foreground/5 px-2 py-1 forced-colors:outline">
-            <span
-              aria-hidden
-              className={cn(
-                "absolute inset-y-0 start-0 forced-colors:bg-[Highlight]",
-                tone === "error"
-                  ? "bg-error/25"
-                  : tone === "warning"
-                    ? "bg-warning/25"
-                    : "bg-foreground/10",
-              )}
-              style={{ width: `${displayed}%` }}
-            />
-            {timeLeft !== null ? (
-              <span
-                aria-hidden
-                className="absolute inset-y-0 border-s border-dashed border-foreground/40"
-                style={{ insetInlineStart: `${usageLimitDisplayPercent(timeLeft, showUsed)}%` }}
-              />
-            ) : null}
-            <span className="relative flex min-w-0 items-center gap-1.5 text-foreground/80">
-              <span className="truncate">{window.label}</span>
+          {primary ? null : (
+            <LimitBar reading={reading}>
               {chip ? (
                 <AccountChip email={chip} />
               ) : name ? (
-                <span className="truncate text-muted-foreground">{name}</span>
+                <span className="truncate text-muted-foreground" dir="auto">
+                  {name}
+                </span>
               ) : null}
-            </span>
-            <span
-              className={cn(
-                "relative inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
-                limitValueColor(tone),
-              )}
-            >
-              {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-              {displayed}%
-            </span>
-          </span>
+            </LimitBar>
+          )}
+          {primary && !resetLine ? (
+            <span className="px-2 text-muted-foreground">{gt`Open usage`}</span>
+          ) : null}
           {resetLine ? (
-            <span className="truncate font-mono text-3xs/3.5 tracking-tight text-muted-foreground first-letter:uppercase">
+            <span className="truncate px-2 font-mono text-3xs/3.5 tracking-tight text-muted-foreground first-letter:uppercase">
               {resetLine}
             </span>
           ) : null}
           {forecast ? (
             <span
               className={cn(
-                "text-2xs/4",
+                "px-2 text-2xs/4",
                 forecast.kind === "lasts" ? "text-muted-foreground" : "text-error-foreground",
               )}
             >

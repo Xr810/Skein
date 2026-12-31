@@ -390,6 +390,9 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     await expect.element(screen.getByText("Grok Build", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("OpenCode", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Antigravity", { exact: true })).toBeVisible();
+    const agy = screen.getByRole("button", { name: /Antigravity/ });
+    await expect.element(agy).toHaveAttribute("aria-expanded", "false");
+    await agy.click();
     await expect.element(screen.getByText("Claude and GPT session")).toBeVisible();
 
     const card = screen.container.querySelector<HTMLElement>("[data-thread-details-card]");

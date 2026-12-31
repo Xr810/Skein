@@ -7,7 +7,12 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  poolResetCredits,
+  poolSources,
+  primaryUsageWindow,
+  resolveThreadDetailsLimits,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,4 +128,65 @@ describe("resolveThreadDetailsLimits", () => {
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
   });
+});
+
+describe("primaryUsageWindow", () => {
+  it("keeps the short session first even when the weekly limit is nearly empty and resets sooner", () => {
+    const session = { window: limitsAt(10).windows[0]! };
+    const weekly = {
+      window: {
+        ...session.window,
+        kind: "weekly" as const,
+        id: "weekly",
+        label: "Weekly",
+        usedPercent: 99,
+        windowDurationMins: undefined,
+        resetsAt: "2026-10-30T12:01:00.000Z",
+      },
+    };
+    expect(primaryUsageWindow([weekly, session], now)).toBe(session);
+    const hourly = { window: { ...weekly.window, kind: "other" as const, windowDurationMins: 60 } };
+    expect(primaryUsageWindow([session, hourly], now)).toBe(hourly);
+  });
+
+  it("uses the nearest future reset for otherwise unknown periods", () => {
+    const unknown = {
+      ...limitsAt(10).windows[0]!,
+      kind: "other" as const,
+      windowDurationMins: undefined,
+    };
+    const earlier = { window: { ...unknown, resetsAt: "2026-10-30T12:30:00.000Z" } };
+    expect(
+      primaryUsageWindow(
+        [{ window: { ...unknown, resetsAt: checkedAt } }, { window: unknown }, earlier],
+        now,
+      ),
+    ).toBe(earlier);
+  });
+});
+
+it("shows each routed account's reported reset balance once, including zero", () => {
+  const resolved = resolveThreadDetailsLimits(
+    instanceId,
+    null,
+    [claudeInstance(unsupported)],
+    [
+      hub("Hub", [
+        { id: "a.json", limits: { ...limitsAt(10), resetCredits: { availableCount: 0 } } },
+        { id: "b.json", limits: { ...limitsAt(25), resetCredits: { availableCount: 3 } } },
+        { id: "c.json", limits: limitsAt(40) },
+      ]),
+    ],
+    now,
+  );
+  if (resolved?.kind !== "pool") throw new Error("Expected a pool");
+  expect(
+    poolResetCredits([...resolved.windows, ...resolved.windows]).map(({ label, credits }) => [
+      label,
+      credits,
+    ]),
+  ).toEqual([
+    ["a", 0],
+    ["b", 3],
+  ]);
 });

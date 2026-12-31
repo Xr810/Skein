@@ -347,7 +347,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           machineLoad: visible.machineLoad ? (
-            <ThreadDetailsMachineLoad environmentId={props.environmentId} manual />
+            <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,
         };
         return (
