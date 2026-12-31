@@ -2469,28 +2469,44 @@ export default function ChatView(props: ChatViewProps) {
       : hasActiveSubagents
         ? ("running" as const)
         : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Offer the overview once per main thread through the persisted panel store.
-  useEffect(() => {
-    if (
-      projectOverview &&
-      activeThreadRef &&
-      !embedded &&
-      !shouldUsePlanSidebarSheet &&
-      !poppedOut
-    ) {
-      useRightPanelStore
-        .getState()
-        .openProactive(activeThreadRef, { kind: "subagents", key: "main-chat-overview" }, 0);
-    }
-  }, [projectOverview, activeThreadRef, embedded, shouldUsePlanSidebarSheet, poppedOut]);
   const proactiveSubagents =
-    isServerThread && !embedded && !projectOverview
+    isServerThread && !embedded
       ? deriveProactiveSubagentsKey({
           subagents: projectedSubagents,
           childSubagentShells,
           reopenedRemoteTaskIds: reopenedRemoteTasks,
         })
       : { key: null, activeKey: null };
+  const activeProjectTasks = projectOverview ? proactiveSubagents.activeKey : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Offer the board once per project main chat and again for each new active child.
+  useEffect(() => {
+    if (
+      !projectOverview ||
+      !activeThreadRef ||
+      embedded ||
+      shouldUsePlanSidebarSheet ||
+      poppedOut
+    ) {
+      return;
+    }
+    const panels = useRightPanelStore.getState();
+    const current = selectThreadRightPanelState(panels.byThreadKey, activeThreadRef);
+    const key = activeProjectTasks
+      ? `main-chat-overview,${activeProjectTasks}`
+      : "main-chat-overview";
+    panels.openProactive(
+      activeThreadRef,
+      { kind: "subagents", key },
+      activeProjectTasks && !current.isOpen ? panels.getUserActionRevision(activeThreadRef) : 0,
+    );
+  }, [
+    projectOverview,
+    activeThreadRef,
+    activeProjectTasks,
+    embedded,
+    shouldUsePlanSidebarSheet,
+    poppedOut,
+  ]);
   // The thread's own change request, placed against the project it belongs to. Without a
   // project there is nothing to resolve it against, so the caller falls back to the browser.
   const activeProjectRepository = sourceControlClients.repositorySelector(
@@ -2535,8 +2551,8 @@ export default function ChatView(props: ChatViewProps) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable,
     visiblePullRequestCount,
-    subagentsKey: proactiveSubagents.key,
-    activeSubagentsKey: proactiveSubagents.activeKey,
+    subagentsKey: projectOverview ? null : proactiveSubagents.key,
+    activeSubagentsKey: projectOverview ? null : proactiveSubagents.activeKey,
     hasActiveSubagents,
     onDiffPanelOpen,
   });
