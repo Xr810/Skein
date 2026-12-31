@@ -224,7 +224,6 @@
     "./state/thread-requests": "./src/state/threadRequests.ts",
     "./state/thread-workflows": "./src/state/threadWorkflows.ts",
     "./state/composer-dispatch": "./src/state/composerDispatch.ts",
-    "./state/project-usage": "./src/state/projectUsage.ts",
     "./state/context-window": "./src/state/contextWindow.ts",
     "./state/thread-subagents": "./src/state/threadSubagents.ts",
     "./state/thread-undo": "./src/state/threadUndo.ts",

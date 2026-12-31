@@ -941,7 +941,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const isOverview = isMainChatThread(threadId);
   const connected = useEnvironmentConnected(isOverview ? environmentId : null);
   const projectPanel = use(ProjectPanelContext);
-  const section = projectPanel?.section ?? "list";
+  const section = projectPanel?.section ?? "tasks";
   const setSection = projectPanel?.setSection;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DiscussionSection | "all">("all");
@@ -1201,7 +1201,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     <div className="flex items-center border-b border-border/60 px-2 py-1.5">
       <Button size="xs" variant="ghost-muted" onClick={() => setSection?.("list")}>
         <ChevronDownIcon className="rotate-90" aria-hidden />
-        {gt`Discussions`}
+        {gt({ context: "view switch: show items as a list" })`List`}
       </Button>
       <span className="ml-2 text-xs text-muted-foreground">
         {section === "plan" ? gt`Plan` : section === "tasks" ? gt`Board` : gt`Overview`}
@@ -1244,7 +1244,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       <p className="p-4 text-sm text-muted-foreground">{m(msg("No files found."))}</p>
     )
   ) : null;
-  if (overview.rows.length === 0 && !tools) {
+  if (overview.rows.length === 0 && (!tools || section === "tasks")) {
     const loadingEmpty =
       familyReadState === "pending" ||
       (familyReadState !== "failed" &&

@@ -12760,8 +12760,6 @@
   "384b3b4e3537cfde": [["count", "plural", { "few": [["count"], " starsze wydania na GitHubie"], "many": [["count"], " starszych wydań na GitHubie"], "one": [["count"], " starsze wydanie na GitHubie"], "other": [["count"], " starszych wydań na GitHubie"] }]],
   "bf9b64067962d8fa": "Co się zmieniło",
   "bfb881c6040ecffa": ["Zmiany w ", { "i": 1, "v": "v" }],
-  "ae3787118b168d19": [["total"], " tokenów"],
-  "59c21dc761fe0ec7": "Dyskusje o największym zużyciu",
   "bd552766bcbbe3b3": "Aplikacja desktopowa",
   "d34613bf880c6c24": "Nic do zaktualizowania",
   "9f1635a2f4fa4dad": [["count", "plural", { "few": ["Zaktualizować ", ["count"], " maszyny?"], "many": ["Zaktualizować ", ["count"], " maszyn?"], "one": ["Zaktualizować ", ["count"], " maszynę?"], "other": ["Zaktualizować ", ["count"], " maszyn?"] }]],

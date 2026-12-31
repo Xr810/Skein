@@ -1640,6 +1640,7 @@ it("pins project files and previews results alongside their source discussion", 
     .element(page.getByRole("button", { name: /^Unpin assets\/.*imported\.md/ }))
     .toBeVisible();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "List", exact: true }).click();
   await page.getByRole("button", { name: "View all", exact: true }).click();
   await page.getByRole("button", { name: "report.md", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
@@ -1674,6 +1675,8 @@ it("keeps a delegated reply separate from the parent draft across the overview",
 
   const pane = page.getByTestId("side-thread-pane");
   const editor = pane.getByTestId("composer-editor");
+  await expect.element(page.getByText("Board", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "List", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search discussions" });
   await expect.element(search).toBeVisible();
   await expect.element(page.getByRole("button", { name: "docs/report.md" }).first()).toBeVisible();
@@ -1684,6 +1687,7 @@ it("keeps a delegated reply separate from the parent draft across the overview",
     .element(page.getByRole("searchbox", { name: "Search notes, tasks, models, status or date" }))
     .toBeVisible();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "List", exact: true }).click();
   await page.getByRole("button", { name: "Filter discussions" }).click();
   await page.getByRole("menuitem", { name: "In progress" }).click();
   await expect.element(page.getByText("No matching discussions")).toBeVisible();
@@ -1830,7 +1834,7 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
-it("separates composer capacity from project turn totals on the full usage page", async () => {
+it("shows composer capacity and provider limits without a discussion ranking", async () => {
   await page.viewport(1400, 900);
   const base = coldClaudeThread("main-chat-project-usage");
   base.providerThreads[0] = {
@@ -1899,7 +1903,7 @@ it("separates composer capacity from project turn totals on the full usage page"
   await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Usage", exact: true }).first().click();
   await expect.element(page.getByText("73% left", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("420,000 tokens", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/Top discussions/)).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Tokens", exact: true })).toBeVisible();
   await userEvent.keyboard("{Escape}");
 });

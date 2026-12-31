@@ -1674,7 +1674,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         return;
       }
       setSelection(null);
-      if (surface.kind === "subagents" && props.projectOverview) projectPanel?.setSection("list");
+      if (surface.kind === "subagents" && props.projectOverview) projectPanel?.setSection("tasks");
       props.onActivate(surface);
     },
   );

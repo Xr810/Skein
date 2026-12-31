@@ -373,7 +373,6 @@ import {
   useThreadCheckpointSummaries,
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
-import { useRecordProjectUsage } from "../state/projectUsage";
 import { ComposerContextMeter } from "./chat/ComposerContextMeter";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
@@ -707,7 +706,6 @@ export default function ChatView(props: ChatViewProps) {
     waitForShell: draftThread !== null,
   });
   const serverThreadProjection = useThreadOutline(routeThreadDetailRef);
-  useRecordProjectUsage(serverThreadProjection);
   const serverProjection = serverThreadProjection?.projection ?? null;
   // Only the shell-less fallback needs these; with a shell, the shell carries them.
   const fallbackDetailRef = serverThreadShell === null ? routeThreadDetailRef : null;
