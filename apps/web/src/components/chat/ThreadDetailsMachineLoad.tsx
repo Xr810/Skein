@@ -193,8 +193,9 @@ export function ThreadDetailsMachineLoad({
       onClick={refresh}
     >{gt`Refresh`}</button>
   ) : null;
-  if (!connected || sample === null || sample === staleSample)
-    return connected && result._tag === "Failure" ? reload : null;
+  if (!connected) return null;
+  if (sample === null) return result._tag === "Failure" ? reload : null;
+  if (sample === staleSample) return reload;
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const storage = summarizeHostStorage(snapshot);
@@ -203,7 +204,7 @@ export function ThreadDetailsMachineLoad({
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
     <ThreadDetailsSection
-      headingId={manual ? "sidebar-machine-load" : "thread-details-machine-load-heading"}
+      headingId="thread-details-machine-load-heading"
       title={gt`Machine load`}
       showHeading={false}
       data-thread-details-compact-rows

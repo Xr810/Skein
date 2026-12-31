@@ -611,9 +611,28 @@ function LimitRow({
       >
         {/* One wrapper: themes style this link's direct children as the stock row. */}
         <span className="flex flex-col gap-1">
-          <span className="flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-1.5 text-foreground/80 wrap-anywhere">
-              {window.label}
+          <span className="relative flex min-h-8 w-full items-center justify-between gap-2 overflow-hidden rounded-md bg-foreground/5 px-2 py-1 forced-colors:outline">
+            <span
+              aria-hidden
+              className={cn(
+                "absolute inset-y-0 start-0 forced-colors:bg-[Highlight]",
+                tone === "error"
+                  ? "bg-error/25"
+                  : tone === "warning"
+                    ? "bg-warning/25"
+                    : "bg-foreground/10",
+              )}
+              style={{ width: `${displayed}%` }}
+            />
+            {timeLeft !== null ? (
+              <span
+                aria-hidden
+                className="absolute inset-y-0 border-s border-dashed border-foreground/40"
+                style={{ insetInlineStart: `${usageLimitDisplayPercent(timeLeft, showUsed)}%` }}
+              />
+            ) : null}
+            <span className="relative flex min-w-0 items-center gap-1.5 text-foreground/80">
+              <span className="truncate">{window.label}</span>
               {chip ? (
                 <AccountChip email={chip} />
               ) : name ? (
@@ -622,29 +641,13 @@ function LimitRow({
             </span>
             <span
               className={cn(
-                "inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
+                "relative inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
                 limitValueColor(tone),
               )}
             >
               {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
               {displayed}%
             </span>
-          </span>
-          <span
-            aria-hidden
-            className="block h-1 overflow-hidden rounded-full bg-foreground/12 forced-colors:outline"
-          >
-            <span
-              className={cn(
-                "block h-full rounded-full forced-colors:bg-[Highlight]",
-                tone === "error"
-                  ? "bg-error"
-                  : tone === "warning"
-                    ? "bg-warning"
-                    : "bg-foreground/65",
-              )}
-              style={{ width: `${displayed}%` }}
-            />
           </span>
           {resetLine ? (
             <span className="truncate font-mono text-3xs/3.5 tracking-tight text-muted-foreground first-letter:uppercase">

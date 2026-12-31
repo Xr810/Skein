@@ -1888,26 +1888,13 @@ it("separates composer capacity from provider-specific project turn totals", asy
       CODEX_PROVIDER,
     ],
   });
-  using _resources = answerRpc(WS_METHODS.serverGetHostResources, () =>
-    Effect.succeed({
-      sampledAt: 0,
-      cpuUtilization: 0.19,
-      cpuCount: 8,
-      availableMemoryBytes: 6500000000,
-      totalMemoryBytes: 24000000000,
-      diskFreeBytes: 212000000000,
-      diskTotalBytes: 926000000000,
-    }),
-  );
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
   await page.getByRole("button", { name: "Context window", exact: true }).first().click();
   await expect.element(page.getByText("25% used", { exact: true })).toBeVisible();
   await expect.element(page.getByText("750,000", { exact: true })).toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await expect.element(page.getByText("73%", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("19%", { exact: true })).toBeVisible();
-  await page.getByText("73%", { exact: true }).click();
+  await page.getByRole("button", { name: "Usage", exact: true }).first().click();
   await expect.element(page.getByText("73% left", { exact: true })).toBeVisible();
   await expect.element(page.getByText("420,000 tokens", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Codex", exact: true }).first().click();
