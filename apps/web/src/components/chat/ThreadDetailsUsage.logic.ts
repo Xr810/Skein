@@ -106,17 +106,18 @@ function resetTime(window: UsageWindow, now: number) {
   return at && at > now ? at : Infinity;
 }
 
-export function primaryUsageWindow<T extends { readonly window: UsageWindow }>(
+export function orderedUsageWindows<T extends { readonly window: UsageWindow }>(
   rows: readonly T[],
   now: number,
 ) {
-  return rows.reduce((best, row) => {
-    const minutes = windowMinutes(row.window);
-    const shortest = windowMinutes(best.window);
-    if (minutes !== shortest) return minutes < shortest ? row : best;
-    return minutes === Infinity && resetTime(row.window, now) < resetTime(best.window, now)
-      ? row
-      : best;
+  return rows.toSorted((left, right) => {
+    const a = windowMinutes(left.window);
+    const b = windowMinutes(right.window);
+    if (a !== b) return a - b;
+    if (a !== Infinity) return 0;
+    const leftReset = resetTime(left.window, now);
+    const rightReset = resetTime(right.window, now);
+    return leftReset === rightReset ? 0 : leftReset - rightReset;
   });
 }
 
@@ -128,7 +129,7 @@ export function poolResetCredits(windows: readonly LimitPoolWindow[]) {
   );
   return [...accounts.values()].flatMap((account, index) => {
     const credits = account.limits.resetCredits?.availableCount;
-    return credits === undefined
+    return credits === undefined || credits < 1
       ? []
       : [
           {

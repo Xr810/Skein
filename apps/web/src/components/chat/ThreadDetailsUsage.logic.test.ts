@@ -8,9 +8,9 @@ import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  orderedUsageWindows,
   poolResetCredits,
   poolSources,
-  primaryUsageWindow,
   resolveThreadDetailsLimits,
 } from "./ThreadDetailsUsage.logic";
 
@@ -130,7 +130,7 @@ describe("resolveThreadDetailsLimits", () => {
   });
 });
 
-describe("primaryUsageWindow", () => {
+describe("orderedUsageWindows", () => {
   it("keeps the short session first even when the weekly limit is nearly empty and resets sooner", () => {
     const session = { window: limitsAt(10).windows[0]! };
     const weekly = {
@@ -144,9 +144,11 @@ describe("primaryUsageWindow", () => {
         resetsAt: "2026-10-30T12:01:00.000Z",
       },
     };
-    expect(primaryUsageWindow([weekly, session], now)).toBe(session);
     const hourly = { window: { ...weekly.window, kind: "other" as const, windowDurationMins: 60 } };
-    expect(primaryUsageWindow([session, hourly], now)).toBe(hourly);
+    const sameDuration = { window: { ...session.window, resetsAt: weekly.window.resetsAt } };
+    const rows = [weekly, session, sameDuration, hourly];
+    expect(orderedUsageWindows(rows, now)).toEqual([hourly, session, sameDuration, weekly]);
+    expect(rows).toEqual([weekly, session, sameDuration, hourly]);
   });
 
   it("uses the nearest future reset for otherwise unknown periods", () => {
@@ -156,16 +158,19 @@ describe("primaryUsageWindow", () => {
       windowDurationMins: undefined,
     };
     const earlier = { window: { ...unknown, resetsAt: "2026-10-30T12:30:00.000Z" } };
-    expect(
-      primaryUsageWindow(
-        [{ window: { ...unknown, resetsAt: checkedAt } }, { window: unknown }, earlier],
-        now,
-      ),
-    ).toBe(earlier);
+    const expired = { window: { ...unknown, resetsAt: checkedAt } };
+    const later = { window: unknown };
+    const session = { window: limitsAt(10).windows[0]! };
+    expect(orderedUsageWindows([expired, later, earlier, session], now)).toEqual([
+      session,
+      earlier,
+      later,
+      expired,
+    ]);
   });
 });
 
-it("shows each routed account's reported reset balance once, including zero", () => {
+it("shows each positive reset balance once and hides zero or missing balances", () => {
   const resolved = resolveThreadDetailsLimits(
     instanceId,
     null,
@@ -173,7 +178,7 @@ it("shows each routed account's reported reset balance once, including zero", ()
     [
       hub("Hub", [
         { id: "a.json", limits: { ...limitsAt(10), resetCredits: { availableCount: 0 } } },
-        { id: "b.json", limits: { ...limitsAt(25), resetCredits: { availableCount: 3 } } },
+        { id: "b.json", limits: { ...limitsAt(25), resetCredits: { availableCount: 1 } } },
         { id: "c.json", limits: limitsAt(40) },
       ]),
     ],
@@ -185,8 +190,5 @@ it("shows each routed account's reported reset balance once, including zero", ()
       label,
       credits,
     ]),
-  ).toEqual([
-    ["a", 0],
-    ["b", 3],
-  ]);
+  ).toEqual([["b", 1]]);
 });

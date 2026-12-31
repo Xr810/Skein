@@ -54,7 +54,7 @@ import {
   nextPoolReset,
   poolSources,
   poolResetCredits,
-  primaryUsageWindow,
+  orderedUsageWindows,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
@@ -145,12 +145,14 @@ export function ThreadDetailsUsage({
   const groups = Object.entries(
     Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
-    const first = primaryUsageWindow(group, now);
+    const ordered = orderedUsageWindows(group, now);
+    const first = ordered[0]!;
     const primary = limitReading(first.window, now, showUsed);
-    const ordered = [first, ...group.filter((row) => row !== first)];
     const credits = primary.pool
       ? poolResetCredits(group.flatMap(({ window }) => ("members" in window ? [window] : [])))
-      : first.accountLabel === undefined && limits?.resetCredits
+      : first.accountLabel === undefined &&
+          limits?.resetCredits &&
+          limits.resetCredits.availableCount >= 1
         ? [{ key, label: null, credits: limits.resetCredits.availableCount }]
         : [];
     return { key, first, primary, ordered, credits };
@@ -209,18 +211,20 @@ export function ThreadDetailsUsage({
             (driver === provider?.driver && !pool && provider?.displayName?.trim()) ||
             (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
           const count = pool?.columns.length ?? 1;
+          const multiple = ordered.length > 1 || count > 1;
+          const expanded = collapsed[key] === false;
           const props = { anchor: limitsRef, now, showUsed, accountLabel };
           return (
             <Collapsible
               key={key}
-              open={collapsed[key] === false}
+              open={expanded}
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }
               className="col-span-3 min-w-0"
             >
               <CollapsibleTrigger className="group/limits relative flex w-full items-center rounded-md text-start outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                <LimitBar reading={primary} primary>
+                <LimitBar reading={primary} headingOnly={expanded && multiple}>
                   {driver ? (
                     <ProviderInstanceIcon
                       driverKind={driver}
@@ -262,7 +266,25 @@ export function ThreadDetailsUsage({
                       )}
                     </span>
                   ) : null}
-                  <LimitRow {...props} reading={primary} primary />
+                  <LimitRow {...props} reading={primary} summaryOnly={!multiple} />
+                  {ordered.flatMap((row) => {
+                    const { key } = row;
+                    const reading =
+                      row === first ? primary : limitReading(row.window, now, showUsed);
+                    if (!reading.weeklyMembers) {
+                      return row === first
+                        ? []
+                        : [<LimitRow key={key} {...props} reading={reading} />];
+                    }
+                    return reading.weeklyMembers.map((member) => (
+                      <LimitRow
+                        key={JSON.stringify([key, member.account.key])}
+                        {...props}
+                        member={member}
+                        reading={limitReading(member.window, now, showUsed)}
+                      />
+                    ));
+                  })}
                   {credits.map(({ key, label, credits }) => (
                     <span
                       key={key}
@@ -282,24 +304,6 @@ export function ThreadDetailsUsage({
                       )}`}</span>
                     </span>
                   ))}
-                  {ordered.flatMap((row) => {
-                    const { key } = row;
-                    const reading =
-                      row === first ? primary : limitReading(row.window, now, showUsed);
-                    if (!reading.weeklyMembers) {
-                      return row === first
-                        ? []
-                        : [<LimitRow key={key} {...props} reading={reading} />];
-                    }
-                    return reading.weeklyMembers.map((member) => (
-                      <LimitRow
-                        key={JSON.stringify([key, member.account.key])}
-                        {...props}
-                        member={member}
-                        reading={limitReading(member.window, now, showUsed)}
-                      />
-                    ));
-                  })}
                 </div>
               </CollapsiblePanel>
             </Collapsible>
@@ -426,22 +430,24 @@ function limitValueColor(tone: UsageTone) {
 
 function LimitBar({
   reading,
-  primary = false,
+  headingOnly,
   children,
 }: {
   readonly reading: ReturnType<typeof limitReading>;
-  readonly primary?: boolean;
+  readonly headingOnly: boolean;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
   const { window, left, tone, timeLeft, ahead } = reading;
+  if (headingOnly) {
+    return (
+      <span className="flex min-h-8 min-w-0 items-center gap-1.5 ps-2 pe-7 text-xs font-medium">
+        {children}
+      </span>
+    );
+  }
   return (
-    <span
-      className={cn(
-        "relative flex min-h-8 w-full items-center justify-between gap-1.5 overflow-hidden rounded-md bg-foreground/5 px-2 py-1 text-xs font-medium forced-colors:outline",
-        primary && "pe-7",
-      )}
-    >
+    <span className="relative flex min-h-8 w-full items-center justify-between gap-1.5 overflow-hidden rounded-md bg-foreground/5 ps-2 pe-7 py-1 text-xs font-medium forced-colors:outline">
       <span
         aria-hidden
         className={cn(
@@ -479,7 +485,7 @@ function LimitBar({
 }
 
 function LimitRow({
-  primary = false,
+  summaryOnly = false,
   anchor,
   reading,
   member,
@@ -487,7 +493,7 @@ function LimitRow({
   accountLabel,
   showUsed,
 }: {
-  readonly primary?: boolean;
+  readonly summaryOnly?: boolean;
   readonly anchor: RefObject<HTMLDivElement | null>;
   readonly reading: ReturnType<typeof limitReading>;
   readonly member?: LimitPoolMember;
@@ -567,33 +573,46 @@ function LimitRow({
       >
         {/* One wrapper: themes style this link's direct children as the stock row. */}
         <span className="flex flex-col gap-1">
-          {primary ? null : (
-            <LimitBar reading={reading}>
-              {chip ? (
-                <AccountChip email={chip} />
-              ) : name ? (
-                <span className="truncate text-muted-foreground" dir="auto">
-                  {name}
+          {!summaryOnly ? (
+            <>
+              <span className="flex items-center gap-1.5 px-2 text-xs font-medium">
+                {chip ? (
+                  <AccountChip email={chip} />
+                ) : name ? (
+                  <bdi className="truncate text-muted-foreground">{name}</bdi>
+                ) : null}
+                <span className="min-w-0 flex-1 truncate">{window.label}</span>
+                <span className={cn("shrink-0 tabular-nums", limitValueColor(reading.tone))}>
+                  {left}%
                 </span>
-              ) : null}
-            </LimitBar>
-          )}
-          {primary && !resetLine ? (
-            <span className="px-2 text-muted-foreground">{gt`Open usage`}</span>
+              </span>
+              <span
+                aria-hidden
+                className="relative mx-2 h-1 overflow-hidden rounded-full bg-foreground/10"
+              >
+                <span
+                  className={cn(
+                    "absolute inset-y-0 start-0 rounded-full",
+                    reading.tone === "error"
+                      ? "bg-error"
+                      : reading.tone === "warning"
+                        ? "bg-warning"
+                        : "bg-foreground/50",
+                  )}
+                  style={{ width: `${left}%` }}
+                />
+                {timeLeft !== null ? (
+                  <span
+                    className="absolute inset-y-0 border-s border-background"
+                    style={{ insetInlineStart: `${timeLeft}%` }}
+                  />
+                ) : null}
+              </span>
+            </>
           ) : null}
-          {resetLine ? (
-            <span className="truncate px-2 font-mono text-3xs/3.5 tracking-tight text-muted-foreground first-letter:uppercase">
-              {resetLine}
-            </span>
-          ) : null}
-          {forecast ? (
-            <span
-              className={cn(
-                "px-2 text-2xs/4",
-                forecast.kind === "lasts" ? "text-muted-foreground" : "text-error-foreground",
-              )}
-            >
-              {weeklyForecastText(forecast)}
+          {resetLine || summaryOnly ? (
+            <span className="px-2 text-2xs leading-4 text-muted-foreground tabular-nums">
+              {resetLine ?? gt`Open usage`}
             </span>
           ) : null}
         </span>
@@ -604,6 +623,7 @@ function LimitRow({
           {details.map((detail) => (
             <span key={detail}>{detail}</span>
           ))}
+          {forecast ? <span>{weeklyForecastText(forecast)}</span> : null}
           <span>{gt`Open usage`}</span>
         </div>
       </TooltipPopup>
