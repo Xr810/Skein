@@ -232,7 +232,10 @@ export function ThreadDetailsUsage({
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }
-              className="col-span-3 min-w-0"
+              className={cn(
+                "col-span-3 min-w-0",
+                expanded && !multiple && credits.length === 0 && "not-last:-mb-1.5",
+              )}
             >
               <CollapsibleTrigger className="group/limits relative flex w-full items-center rounded-md text-start outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <LimitBar
