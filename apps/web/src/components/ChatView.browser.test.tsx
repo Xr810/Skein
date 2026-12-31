@@ -1490,6 +1490,47 @@ it("a confirmed sidebar rename shows the new title while the server is saving it
   );
 });
 
+function projectContextEntries() {
+  return answerRpc(WS_METHODS.projectsListEntries, () =>
+    Effect.succeed({
+      entries: [
+        { kind: "directory", path: "docs" },
+        { kind: "file", path: "report.md" },
+        { kind: "file", path: "notes.md" },
+      ],
+      truncated: false,
+    }),
+  );
+}
+
+it("shares project roles with planning without replacing the main draft", async () => {
+  await page.viewport(1400, 900);
+  const parent = threadWithHistory("main-chat-project-profile", 1);
+  using _environment = installFakeEnvironment([parent], { acceptCommands: true });
+  using _entries = projectContextEntries();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("Keep this draft");
+  await page.getByRole("button", { name: "Context", exact: true }).click();
+  await page.getByText("Project overview", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Edit", exact: true }).nth(1).click();
+  await page
+    .getByRole("textbox", { name: "Project description" })
+    .fill("Build the project workspace");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Models and agent roles").click();
+  await page.getByRole("textbox", { name: "Design and review" }).fill("Design team");
+  await expect.element(page.getByRole("link", { name: "Project settings" })).toBeVisible();
+  await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "Create plan", exact: true }).click();
+  await page.getByText("Role preferences", { exact: true }).click();
+  await expect
+    .element(page.getByRole("textbox", { name: "Design and review" }))
+    .toHaveValue("Design team");
+  await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Keep this draft");
+});
+
 it("pins project files and previews results alongside their source discussion", async () => {
   await page.viewport(1400, 900);
   const parent = threadWithHistory("main-chat-project-render", 1);
@@ -1504,16 +1545,7 @@ it("pins project files and previews results alongside their source discussion", 
     },
   };
   using _environment = installFakeEnvironment([parent, worker], { acceptCommands: true });
-  using _entries = answerRpc(WS_METHODS.projectsListEntries, () =>
-    Effect.succeed({
-      entries: [
-        { kind: "directory", path: "docs" },
-        { kind: "file", path: "report.md" },
-        { kind: "file", path: "notes.md" },
-      ],
-      truncated: false,
-    }),
-  );
+  using _entries = projectContextEntries();
   using _files = answerRpc(
     WS_METHODS.projectsReadFile,
     ({ relativePath }: { relativePath: string }) =>
@@ -1570,6 +1602,7 @@ it("keeps a delegated reply separate from the parent draft across the overview",
   await expect.element(search).toBeVisible();
   await expect.element(page.getByRole("button", { name: "docs/report.md" }).first()).toBeVisible();
   await page.getByRole("button", { name: "Context", exact: true }).click();
+  await page.getByText("Memory", { exact: true }).first().click();
   await expect
     .element(page.getByRole("searchbox", { name: "Search notes, tasks, models, status or date" }))
     .toBeVisible();

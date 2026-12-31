@@ -75,7 +75,13 @@ function Picker({
   );
 }
 
-export function ProjectPlanning({ threadRef }: { threadRef: ScopedThreadRef }) {
+export function ProjectPlanning({
+  threadRef,
+  preferencesOnly,
+}: {
+  threadRef: ScopedThreadRef;
+  preferencesOnly?: boolean;
+}) {
   const gt = useGT();
   const prefix = "skein:models:v1:" + scopedThreadKey(threadRef);
   const models = useProjectModels(threadRef);
@@ -129,7 +135,7 @@ export function ProjectPlanning({ threadRef }: { threadRef: ScopedThreadRef }) {
   const stats = summarizeProjectFeedback(past);
   const usage = target?.usage;
   return (
-    <ProjectPlan threadRef={threadRef} modelHint={hint}>
+    <ProjectPlan threadRef={threadRef} modelHint={hint} preferencesOnly={preferencesOnly}>
       <div className="space-y-2 rounded-lg border border-border/70 p-2.5 text-xs">
         <Picker
           label={gt`Worker model`}

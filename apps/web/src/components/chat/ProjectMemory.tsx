@@ -1,3 +1,4 @@
+import { ProjectPreferences } from "./ProjectPreferences";
 import { ProjectContextFiles } from "./ProjectContextFiles";
 import {
   projectTaskDetail,
@@ -46,6 +47,8 @@ function MemoryPanel({
   const query = search.trim().toLowerCase();
   const labels = {
     rules: gt`Project rules`,
+    description: gt`Project description`,
+    goals: gt`Project goals`,
     decisions: gt`Confirmed decisions`,
     summaries: gt`Stage summaries`,
   };
@@ -72,83 +75,107 @@ function MemoryPanel({
     (a, b) => b.sortTimeMs - a.sortTimeMs,
   );
   const placeholder = gt`Search notes, tasks, models, status or date`;
-  return (
-    <>
-      {browse ? (
-        <ProjectContextFiles threadRef={threadRef} cwd={cwd}>
-          <MemoryNote
-            storageKey={`skein.projectMemory.v1.${scope}.rules`}
-            threadRef={threadRef}
-            label={labels.rules}
-            query=""
-            instruction
-          />
-        </ProjectContextFiles>
-      ) : null}
-      <div className="space-y-3 p-3 text-xs">
-        <Input
-          type="search"
-          size="compact"
-          placeholder={placeholder}
-          aria-label={placeholder}
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setLimit(10);
-          }}
-        />
-        {cwd ? (
-          <section className="space-y-2">
-            <p className="text-muted-foreground">
-              <T>
-                Notes stay on this device for this environment, thread and worktree. Add them to a
-                draft to share them.
-              </T>
-            </p>
-            <p dir="ltr" className="select-text font-mono text-2xs wrap-anywhere">
-              {cwd}
-            </p>
-            {Object.entries(labels)
-              .filter(([kind]) => !browse || kind !== "rules")
-              .map(([kind, label]) => (
-                <MemoryNote
-                  key={kind}
-                  storageKey={`skein.projectMemory.v1.${scope}.${kind}`}
-                  threadRef={threadRef}
-                  label={label}
-                  query={query}
-                />
-              ))}
-          </section>
-        ) : (
-          <p>
-            <T>Choose a workspace to save notes.</T>
+  const memory = (
+    <div className={browse ? "mt-3 space-y-3 text-xs" : "space-y-3 p-3 text-xs"}>
+      <Input
+        type="search"
+        size="compact"
+        placeholder={placeholder}
+        aria-label={placeholder}
+        value={search}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setLimit(10);
+        }}
+      />
+      {cwd ? (
+        <section className="space-y-2">
+          <p className="text-muted-foreground">
+            <T>
+              Notes stay on this device for this environment, thread and worktree. Add them to a
+              draft to share them.
+            </T>
           </p>
-        )}
-        <section className="space-y-1 border-t border-border/60 pt-2">
-          <h3 className="font-medium">
-            <T>Task history</T> · {matches.length}
-          </h3>
-          <div role="list">
-            {matches.slice(0, limit).map((row) => (
-              <Fragment key={row.key}>
-                {row.sortTimeMs > 0 ? (
-                  <div className="pt-2 text-2xs text-muted-foreground">
-                    {new Date(row.sortTimeMs).toLocaleDateString()}
-                  </div>
-                ) : null}
-                {renderTask(row)}
-              </Fragment>
+          <p dir="ltr" className="select-text font-mono text-2xs wrap-anywhere">
+            {cwd}
+          </p>
+          {Object.entries(labels)
+            .filter(([kind]) => !browse || kind === "decisions" || kind === "summaries")
+            .map(([kind, label]) => (
+              <MemoryNote
+                key={kind}
+                storageKey={`skein.projectMemory.v1.${scope}.${kind}`}
+                threadRef={threadRef}
+                label={label}
+                query={query}
+              />
+            ))}
+        </section>
+      ) : (
+        <p>
+          <T>Choose a workspace to save notes.</T>
+        </p>
+      )}
+      <section className="space-y-1 border-t border-border/60 pt-2">
+        <h3 className="font-medium">
+          <T>Task history</T> · {matches.length}
+        </h3>
+        <div role="list">
+          {matches.slice(0, limit).map((row) => (
+            <Fragment key={row.key}>
+              {row.sortTimeMs > 0 ? (
+                <div className="pt-2 text-2xs text-muted-foreground">
+                  {new Date(row.sortTimeMs).toLocaleDateString()}
+                </div>
+              ) : null}
+              {renderTask(row)}
+            </Fragment>
+          ))}
+        </div>
+        {matches.length > limit ? (
+          <Button size="xs" variant="ghost" onClick={() => setLimit(limit + 10)}>
+            <T>Show more</T>
+          </Button>
+        ) : null}
+      </section>
+    </div>
+  );
+  if (!browse) return memory;
+  return (
+    <ProjectContextFiles threadRef={threadRef} cwd={cwd}>
+      <div className="space-y-2">
+        <MemoryNote
+          storageKey={`skein.projectMemory.v1.${scope}.rules`}
+          threadRef={threadRef}
+          label={labels.rules}
+          query=""
+          instruction
+        />
+        <details className="border-t pt-2 text-xs">
+          <summary className="cursor-pointer font-medium">
+            <T>Project overview</T>
+          </summary>
+          <div className="mt-2 space-y-2">
+            {(["description", "goals"] as const).map((kind) => (
+              <MemoryNote
+                key={kind}
+                storageKey={`skein.projectMemory.v1.${scope}.${kind}`}
+                threadRef={threadRef}
+                label={labels[kind]}
+                query=""
+              />
             ))}
           </div>
-          {matches.length > limit ? (
-            <Button size="xs" variant="ghost" onClick={() => setLimit(limit + 10)}>
-              <T>Show more</T>
-            </Button>
-          ) : null}
-        </section>
+        </details>
+        <details className="border-t pt-2 text-xs">
+          <summary className="cursor-pointer font-medium">
+            <T>Memory</T>
+          </summary>
+          {memory}
+        </details>
+        <ProjectPreferences threadRef={threadRef} />
       </div>
-    </>
+    </ProjectContextFiles>
   );
 }
 

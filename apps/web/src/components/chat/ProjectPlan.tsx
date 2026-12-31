@@ -17,21 +17,29 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 
-export function ProjectPlan({
-  threadRef,
-  children,
-  modelHint,
-}: {
+type PlanProps = {
   threadRef: ScopedThreadRef;
   children?: ReactNode;
   modelHint?: string | null | undefined;
-}) {
-  const gt = useGT();
-  const [plan, setPlan] = useLocalStorage(
-    `skein:project-plan:v1:${scopedThreadKey(threadRef)}`,
-    initialProjectPlan,
-    ProjectPlanDraft,
+};
+
+export function ProjectPlan({
+  preferencesOnly,
+  ...props
+}: PlanProps & { preferencesOnly?: boolean | undefined }) {
+  return preferencesOnly ? (
+    <div className="space-y-3">
+      <ProjectRoles threadRef={props.threadRef} />
+      {props.children}
+    </div>
+  ) : (
+    <TaskPlanEditor {...props} />
   );
+}
+
+function TaskPlanEditor({ threadRef, children, modelHint }: PlanProps) {
+  const gt = useGT();
+  const [plan, setPlan] = useProjectPlan(threadRef);
   const shells = useThreadRelationshipShells(threadRef);
   const candidates = reusableProjectChildren(threadRef.threadId, shells);
   const selected = candidates.find((child) => child.id === plan.childId);
@@ -71,24 +79,7 @@ export function ProjectPlan({
           <summary className="cursor-pointer text-muted-foreground">
             <T>Role preferences</T>
           </summary>
-          <div className="mt-2 grid gap-2">
-            <label className="grid gap-1">
-              <T>Design and review</T>
-              <Input
-                size="compact"
-                value={plan.design}
-                onChange={(event) => update({ design: event.currentTarget.value })}
-              />
-            </label>
-            <label className="grid gap-1">
-              <T>Engineering and testing</T>
-              <Input
-                size="compact"
-                value={plan.engineering}
-                onChange={(event) => update({ engineering: event.currentTarget.value })}
-              />
-            </label>
-          </div>
+          <ProjectRoles threadRef={threadRef} />
         </details>
         {(candidates.length > 0 || missingChild) && (
           <Select<string>
@@ -145,6 +136,41 @@ export function ProjectPlan({
           )}
         </p>
       </div>
+    </div>
+  );
+}
+
+function useProjectPlan(threadRef: ScopedThreadRef) {
+  return useLocalStorage(
+    `skein:project-plan:v1:${scopedThreadKey(threadRef)}`,
+    initialProjectPlan,
+    ProjectPlanDraft,
+  );
+}
+
+function ProjectRoles({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const [plan, setPlan] = useProjectPlan(threadRef);
+  function update(patch: Pick<typeof plan, "design"> | Pick<typeof plan, "engineering">) {
+    setPlan((current) => ({ ...current, ...patch }));
+  }
+  return (
+    <div className="mt-2 grid gap-2">
+      <label className="grid gap-1">
+        <T>Design and review</T>
+        <Input
+          size="compact"
+          value={plan.design}
+          onChange={(event) => update({ design: event.currentTarget.value })}
+        />
+      </label>
+      <label className="grid gap-1">
+        <T>Engineering and testing</T>
+        <Input
+          size="compact"
+          value={plan.engineering}
+          onChange={(event) => update({ engineering: event.currentTarget.value })}
+        />
+      </label>
     </div>
   );
 }
