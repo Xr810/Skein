@@ -12073,7 +12073,6 @@
   "8255451194795cb6": "Ver uso",
   "466347b84667bb11": "Límites de la cuenta no disponibles",
   "59c21dc761fe0ec7": "Conversaciones con mayor uso",
-  "5846f570c3698724": "No hay turnos registrados para este proveedor.",
   "bd552766bcbbe3b3": "App de escritorio",
   "d34613bf880c6c24": "Nada que actualizar",
   "9f1635a2f4fa4dad": [["count", "plural", { "one": ["¿Actualizar ", ["count"], " máquina?"], "other": ["¿Actualizar ", ["count"], " máquinas?"] }]],

@@ -68,6 +68,13 @@ it("keeps project shares local across worker replays, provider changes and ident
   record(worker, "codex", 90);
   record(remote, "claudeAgent", 990);
   record(other, "claudeAgent", 490);
+  expect(projectUsageRanking(ledger, main, threads)).toEqual({
+    total: 200,
+    rows: [
+      { title: "Worker", id: worker.id, tokens: 160, share: 0.8 },
+      { title: "Main", id: main.id, tokens: 40, share: 0.2 },
+    ],
+  });
   expect(projectUsageRanking(ledger, main, threads, "claudeAgent")).toEqual({
     total: 100,
     rows: [

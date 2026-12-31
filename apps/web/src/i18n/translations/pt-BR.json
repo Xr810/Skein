@@ -12035,7 +12035,6 @@
   "8255451194795cb6": "Ver uso",
   "466347b84667bb11": "Limites da conta indisponíveis",
   "59c21dc761fe0ec7": "Discussões com maior uso",
-  "5846f570c3698724": "Nenhum turno registrado para este provedor.",
   "bd552766bcbbe3b3": "App desktop",
   "d34613bf880c6c24": "Nada para atualizar",
   "9f1635a2f4fa4dad": [["count", "plural", { "one": ["Atualizar ", ["count"], " máquina?"], "other": ["Atualizar ", ["count"], " máquinas?"] }]],

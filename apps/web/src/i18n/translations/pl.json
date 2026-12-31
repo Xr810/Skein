@@ -12767,7 +12767,6 @@
   "8255451194795cb6": "Zobacz użycie",
   "466347b84667bb11": "Limity konta są niedostępne",
   "59c21dc761fe0ec7": "Dyskusje o największym zużyciu",
-  "5846f570c3698724": "Brak zarejestrowanych tur tego dostawcy.",
   "bd552766bcbbe3b3": "Aplikacja desktopowa",
   "d34613bf880c6c24": "Nic do zaktualizowania",
   "9f1635a2f4fa4dad": [["count", "plural", { "few": ["Zaktualizować ", ["count"], " maszyny?"], "many": ["Zaktualizować ", ["count"], " maszyn?"], "one": ["Zaktualizować ", ["count"], " maszynę?"], "other": ["Zaktualizować ", ["count"], " maszyn?"] }]],

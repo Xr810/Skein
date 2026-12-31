@@ -56,7 +56,7 @@ export function projectUsageRanking(
   threads: ReadonlyArray<
     Pick<EnvironmentThreadShell, "id" | "environmentId" | "projectId" | "title">
   >,
-  driver: UsageDriver,
+  driver?: UsageDriver,
 ) {
   const rows = [];
   let total = 0;
@@ -66,7 +66,9 @@ export function projectUsageRanking(
     const turns = ledger.get(scopeKey(scope, thread.id));
     if (!turns) continue;
     let tokens = 0;
-    for (const sample of turns.values()) if (sample.driver === driver) tokens += sample.tokens;
+    for (const sample of turns.values()) {
+      if (driver === undefined || sample.driver === driver) tokens += sample.tokens;
+    }
     if (tokens === 0) continue;
     total += tokens;
     rows.push({ id: thread.id, title: thread.title, tokens });

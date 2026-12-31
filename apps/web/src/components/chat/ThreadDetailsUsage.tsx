@@ -171,13 +171,30 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
+  const allExpanded = groups.every(({ key }) => collapsed[key] === false);
   if (!resolved && rows.length === 0 && others.missing.length === 0) return null;
 
   return (
     <ThreadDetailsSection
       headingId="thread-details-usage-heading"
       title={gt`Usage limits`}
-      showHeading={false}
+      showHeading={groups.length > 0}
+      heading={
+        <button
+          type="button"
+          aria-expanded={allExpanded}
+          className="flex items-center gap-1 rounded-sm hover:text-foreground"
+          onClick={() =>
+            setCollapsed((current) => ({
+              ...collapsedGroups(current),
+              ...Object.fromEntries(groups.map(({ key }) => [key, allExpanded])),
+            }))
+          }
+        >
+          {gt`Usage limits`}
+          <ChevronDownIcon aria-hidden className={cn("size-3", !allExpanded && "-rotate-90")} />
+        </button>
+      }
       data-thread-details-usage-panel
       data-thread-details-compact-rows={
         limits?.needsUsageAccess || rows.length === 0 ? true : undefined

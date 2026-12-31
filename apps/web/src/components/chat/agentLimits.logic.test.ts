@@ -139,6 +139,8 @@ describe("collectAgentLimits", () => {
         [
           agent("antigravity", { windows: [weekly(10, 48)] }, "g@example.com"),
           claude,
+          agent("opencode", { windows: [weekly(25, 96)] }),
+          agent("grok", { windows: [weekly(45, 72)] }),
           agent("cursor", { unavailable: { reason: "probeFailed" } }),
         ],
         [
@@ -149,7 +151,13 @@ describe("collectAgentLimits", () => {
       ),
       now,
     );
-    expect(pools.map((pool) => pool.driver)).toEqual(["codex", "claudeAgent", "antigravity"]);
+    expect(pools.map((pool) => pool.driver)).toEqual([
+      "codex",
+      "claudeAgent",
+      "grok",
+      "opencode",
+      "antigravity",
+    ]);
     expect(pools[1]?.accounts).toHaveLength(1);
     expect(pools[1]?.accounts[0]?.environments).toHaveLength(2);
     expect(missing.map(({ provider }) => provider.driver)).toEqual(["cursor"]);

@@ -11543,7 +11543,6 @@
   "8255451194795cb6": "Open usage",
   "466347b84667bb11": "Account limits unavailable",
   "59c21dc761fe0ec7": "Top discussions",
-  "5846f570c3698724": "No recorded turns for this provider.",
   "bd552766bcbbe3b3": "Desktop app",
   "d34613bf880c6c24": "Nothing to update",
   "9f1635a2f4fa4dad": [["count", "plural", { "one": ["Update ", ["count"], " machine?"], "other": ["Update ", ["count"], " machines?"] }]],
