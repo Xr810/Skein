@@ -236,7 +236,7 @@ export function ThreadDetailsUsage({
             >
               <CollapsibleTrigger className="group/limits relative flex w-full items-center rounded-md text-start outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <LimitBar
-                  caption={expanded ? primary.window.label : compactLabel}
+                  caption={compactLabel}
                   reading={primary}
                   headingOnly={expanded && multiple}
                 >
@@ -281,7 +281,11 @@ export function ThreadDetailsUsage({
                       )}
                     </span>
                   ) : null}
-                  <LimitRow {...props} reading={primary} summaryOnly={!multiple} />
+                  <LimitRow
+                    {...props}
+                    reading={primary}
+                    summaryCaption={multiple ? undefined : compactLabel}
+                  />
                   {ordered.flatMap((row) => {
                     const { key } = row;
                     const reading =
@@ -502,7 +506,7 @@ function LimitBar({
 }
 
 function LimitRow({
-  summaryOnly = false,
+  summaryCaption,
   anchor,
   reading,
   member,
@@ -510,7 +514,7 @@ function LimitRow({
   accountLabel,
   showUsed,
 }: {
-  readonly summaryOnly?: boolean;
+  readonly summaryCaption?: string | undefined;
   readonly anchor: RefObject<HTMLDivElement | null>;
   readonly reading: ReturnType<typeof limitReading>;
   readonly member?: LimitPoolMember;
@@ -521,6 +525,8 @@ function LimitRow({
   const gt = useGT();
   const m = useMessages();
   const { window, pool, left, displayed, pace, timeLeft, next } = reading;
+  const summaryOnly = summaryCaption !== undefined;
+  const label = summaryCaption ?? window.label;
   const accounts = pool?.members.length ?? 1;
   const from = member ? poolSources({ members: [member] }) : pool && poolSources(pool);
   const name = member?.account.displayName ?? member?.account.email;
@@ -550,11 +556,11 @@ function LimitRow({
   const details = account ? [account, ...timing] : timing;
   const title = showUsed
     ? accounts > 1
-      ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+      ? gt`${{ label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
+      : gt`${{ label }}: ${{ used: displayed }}% used`
     : accounts > 1
-      ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ left }}% left`;
+      ? gt`${{ label }}: ${{ left }}% left across ${{ accounts }} accounts`
+      : gt`${{ label }}: ${{ left }}% left`;
   const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
   const forecast = single && weeklyForecast(single, now);
   return (
@@ -566,7 +572,7 @@ function LimitRow({
             onClick={openUsageLimits}
             // A description is only read on focus, so NVDA browse mode would skip these details.
             aria-label={[
-              accounts > 1 ? title : gt`${{ label: window.label }}: ${{ value: ariaValue }}`,
+              accounts > 1 ? title : gt`${{ label }}: ${{ value: ariaValue }}`,
               ...(showUsed ? [gt`${{ left }}% left`] : []),
               ...timing,
               ...(account ? [account] : []),
@@ -585,7 +591,7 @@ function LimitRow({
                 ) : name ? (
                   <bdi className="truncate text-muted-foreground">{name}</bdi>
                 ) : null}
-                <span className="min-w-0 flex-1 truncate">{window.label}</span>
+                <span className="min-w-0 flex-1 truncate">{label}</span>
                 <span className={cn("shrink-0 tabular-nums", limitValueColor(reading.tone))}>
                   {left}%
                 </span>

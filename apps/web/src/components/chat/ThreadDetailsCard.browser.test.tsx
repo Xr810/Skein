@@ -187,6 +187,8 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
         id: "autoPercentUsed",
         kind: "monthly",
         label: "Cursor Models",
+        windowDurationMins: 7 * 24 * 60,
+        resetsAt: new Date(FIXED_NOW + 51 * HOUR).toISOString(),
         usedPercent: 10,
       }),
     ]),
@@ -388,10 +390,14 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     await expect.element(screen.getByText("Codex", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
     const grok = screen.getByRole("button", { name: /Grok/ });
-    await expect.element(grok).toHaveAccessibleName(/Grok Monthly/);
+    await expect.element(grok).toHaveAccessibleName(/Grok Weekly/);
     await grok.click();
-    await expect.element(screen.getByText("Cursor Models", { exact: true })).toBeVisible();
+    await expect.element(grok).toHaveAttribute("aria-expanded", "true");
+    await expect.element(grok).toHaveAccessibleName(/Grok Weekly/);
+    await expect.element(screen.getByRole("link", { name: /^Weekly:/ })).toBeVisible();
     await grok.click();
+    await expect.element(grok).toHaveAttribute("aria-expanded", "false");
+    await expect.element(grok).toHaveAccessibleName(/Grok Weekly/);
     await expect.element(screen.getByText("OpenCode", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Antigravity", { exact: true })).toBeVisible();
     const agy = screen.getByRole("button", { name: /Antigravity/ });

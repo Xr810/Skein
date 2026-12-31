@@ -84,9 +84,15 @@ type UsageWindow = ServerProviderUsageWindow | LimitPoolWindow;
 
 export function collapsedUsagePeriod(
   driver: ServerProvider["driver"] | undefined,
-  window: Pick<UsageWindow, "kind">,
+  window: UsageWindow,
 ) {
-  return driver === "cursor" && window.kind !== "other" ? window.kind : null;
+  if (driver !== "cursor") return null;
+  // The Cursor adapter labels every billing cycle monthly, even for weekly plans.
+  const minutes = windowMinutes(window);
+  if (Math.abs(minutes - 7 * 24 * 60) <= 60) return "weekly";
+  if (minutes === 5 * 60) return "session";
+  if (minutes >= 28 * 24 * 60 - 60 && minutes <= 31 * 24 * 60 + 60) return "monthly";
+  return null;
 }
 
 function windowMinutes(window: UsageWindow) {
