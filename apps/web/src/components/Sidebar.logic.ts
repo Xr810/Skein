@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
+  isProjectMainChat,
   resolveProjectFolderDot as resolveSidebarFolderDot,
   type ThreadListSection,
 } from "@t3tools/client-runtime/state/thread-list";
@@ -1219,6 +1220,10 @@ export function takeThreadsNeedingYou<TThread extends SidebarThreadSummary>(
   const needsYou: TThread[] = [];
   const rest: TThread[] = [];
   for (const thread of threads) {
+    if (isProjectMainChat(thread)) {
+      rest.push(thread);
+      continue;
+    }
     const dot = resolveSidebarFolderDot([{ ...thread, lastVisitedAt: lastVisitedAtOf(thread) }]);
     (dot === null || dot === "working" ? rest : needsYou).push(thread);
   }

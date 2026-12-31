@@ -1,3 +1,4 @@
+import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -369,6 +370,7 @@ interface MessagesTimelineProps {
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
+  mainChatReplyId?: MessageId | null;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -492,6 +494,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   workspaceRoot,
   skills = EMPTY_TIMELINE_SKILLS,
   runs: runsProp,
+  mainChatReplyId,
   anchorMessageId,
   onAnchorReady,
   onAnchorSizeChanged,
@@ -758,6 +761,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
+    mainChatThreadId:
+      citationThreadRef && isMainChatThread(citationThreadRef.threadId)
+        ? citationThreadRef.threadId
+        : null,
+    mainChatReplyId: mainChatReplyId ?? null,
     pendingApprovalRequestIds,
     latestRun,
     runningRunId,
@@ -2210,7 +2218,22 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
-      {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
+      {row.kind === "message" && row.message.role === "user" ? (
+        row.readyReply ? (
+          <details className="group/ready text-sm text-muted-foreground">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <ChevronRightIcon aria-hidden className="size-3.5 group-open/ready:rotate-90" />
+              <T>Project coordinator ready</T>
+            </summary>
+            <div className="mt-2 space-y-2 border-s ps-4 leading-relaxed whitespace-pre-wrap">
+              <p>{row.message.text}</p>
+              <p className="text-foreground">{row.readyReply}</p>
+            </div>
+          </details>
+        ) : (
+          <UserMessageRow row={row} />
+        )
+      ) : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />
       ) : null}

@@ -28,7 +28,14 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
-export { mainChatCommands, MAIN_CHAT_MODEL, MAIN_CHAT_TITLE } from "./mainChat.ts";
+export {
+  mainChatCommands,
+  mainChatThreadId,
+  isMainChatThread,
+  MAIN_CHAT_PROMPT,
+  MAIN_CHAT_MODEL,
+  MAIN_CHAT_TITLE,
+} from "./mainChat.ts";
 
 import {
   appendBrowsePathSegment,

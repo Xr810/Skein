@@ -7,6 +7,8 @@ import type {
   ReviewCommentContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2Run,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2IdleCompaction,
@@ -24,6 +26,64 @@ import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { videoMimeType } from "@t3tools/shared/video";
 import { msg } from "gt-i18n";
+
+import { isMainChatThread, MAIN_CHAT_PROMPT } from "./operations/mainChat.ts";
+import { turnItemIsWorkspacePreparation } from "./state/turnItemPresentation.ts";
+
+export function mainChatReadyReply(
+  threadId: string | undefined,
+  run:
+    | Pick<OrchestrationV2Run, "id" | "ordinal" | "threadId" | "userMessageId" | "status">
+    | undefined,
+  items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+) {
+  if (
+    !threadId ||
+    !isMainChatThread(threadId) ||
+    run?.ordinal !== 1 ||
+    run.threadId !== threadId ||
+    run.status !== "completed" ||
+    run.userMessageId !== `${threadId}-message`
+  )
+    return null;
+  let prompted = false;
+  let reply = null;
+  for (const { item, visibility } of items) {
+    if (item.runId !== run.id) continue;
+    if (visibility !== "local" || item.threadId !== threadId || item.status !== "completed")
+      return null;
+    if (item.type === "reasoning" || item.type === "checkpoint") continue;
+    if (
+      item.type === "command_execution" &&
+      item.exitCode === 0 &&
+      turnItemIsWorkspacePreparation(item)
+    )
+      continue;
+    if (
+      item.type === "user_message" &&
+      !prompted &&
+      item.messageId === run.userMessageId &&
+      item.text === MAIN_CHAT_PROMPT &&
+      !item.attachments?.length &&
+      !item.context
+    ) {
+      prompted = true;
+      continue;
+    }
+    if (
+      item.type !== "assistant_message" ||
+      !prompted ||
+      reply ||
+      item.streaming ||
+      item.delivery ||
+      item.attachments?.length ||
+      item.text !== "主对话已就绪"
+    )
+      return null;
+    reply = item.messageId;
+  }
+  return reply;
+}
 
 /** The working row while T3 Code's own compaction runs. */
 export const IDLE_COMPACTING_LABELS = {

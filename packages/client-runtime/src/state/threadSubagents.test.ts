@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  MessageId,
+  NodeId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
@@ -7,7 +13,10 @@ import type {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
+  projectTaskSection,
+  projectTaskDetail,
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
   hasAnyThreadSubagents,
@@ -381,6 +390,65 @@ describe("resolveSubagentStopTarget", () => {
 
 describe("deriveThreadSubagentsOverview", () => {
   const parentId = ThreadId.make("thread-1");
+
+  it("keeps a reused task actionable and never reports its old reply as the new result", () => {
+    const childThreadId = ThreadId.make("child");
+    const latestRunStartedAt = at("2026-06-20T00:02:00.000Z");
+    const shell: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: childThreadId,
+      lineage: {
+        rootThreadId: parentId,
+        parentThreadId: parentId,
+        relationshipToParent: "subagent",
+      },
+      latestRunStartedAt,
+      status: "completed",
+      latestVisibleMessage: {
+        id: MessageId.make("old"),
+        role: "assistant",
+        text: "Old reply",
+        updatedAt: at("2026-06-20T00:00:01.000Z"),
+      },
+    };
+    const task = (changes: Partial<OrchestrationV2ThreadShell>) =>
+      deriveThreadSubagentsOverview({
+        currentThreadId: parentId,
+        projection: {
+          runs: [finishedRun],
+          subagents: [
+            subagent({ id: "first", childThreadId, status: "completed", result: "Old reply" }),
+          ],
+        },
+        shells: [{ ...shell, ...changes }],
+      }).rows[0]!;
+    expect(
+      projectTaskSection(
+        task({
+          activityRunStatus: "waiting",
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("request"),
+            kind: "command",
+            createdAt: latestRunStartedAt,
+          },
+        }),
+      ),
+    ).toBe("attention");
+    expect(projectTaskSection(task({}))).toBe("syncing");
+    expect(projectTaskDetail(task({}))).toBeNull();
+    expect(
+      projectTaskSection(
+        task({
+          latestVisibleMessage: {
+            id: MessageId.make("new"),
+            role: "assistant",
+            text: "New reply",
+            updatedAt: latestRunStartedAt,
+          },
+        }),
+      ),
+    ).toBe("completed");
+  });
 
   it("leaves out a settled delegated child that a settled family read no longer has", () => {
     const archivedId = ThreadId.make("child-archived");

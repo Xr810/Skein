@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/subagent-display";
 import { formatSelectedEffort } from "@t3tools/client-runtime/state/thread-execution";
 import { resolveSelectableModel } from "@t3tools/shared/model";
+import { fileDisplayName } from "@t3tools/shared/path";
 import { getTraitsSpeedDisplay, TraitsSpeedIcon } from "./TraitsSpeed";
 import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
@@ -31,6 +32,7 @@ import { cn } from "~/lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../providerInstances";
 
 export function SubagentTooltipContent(props: {
+  projectTask?: boolean;
   title: string;
   model: string | null;
   providerInstanceId: ProviderInstanceId;
@@ -71,6 +73,8 @@ export function SubagentTooltipContent(props: {
     props.childProject !== undefined &&
     props.childProject.id !== props.parentThread.projectId;
   const preview = subagentCardPreview(props);
+  const workspace = props.childThread?.worktreePath ?? props.childProject?.workspaceRoot;
+  const syncing = props.projectTask && props.status === "completed" && !props.result?.trim();
   const providerModel = props.provider?.models.find((candidate) => candidate.slug === modelSlug);
   const childModel = props.provider
     ? (resolveSelectableModel(
@@ -133,7 +137,7 @@ export function SubagentTooltipContent(props: {
     ? CircleDashedIcon
     : failed
       ? CircleXIcon
-      : props.status === "completed"
+      : props.status === "completed" && !syncing
         ? CheckIcon
         : CircleDashedIcon;
   return (
@@ -176,32 +180,40 @@ export function SubagentTooltipContent(props: {
               ? "text-info"
               : failed
                 ? "text-error"
-                : props.status === "completed"
+                : props.status === "completed" && !syncing
                   ? "text-success"
                   : "text-muted-foreground",
           )}
         >
           <StatusIcon aria-hidden className="size-3 shrink-0" />
-          {props.status === "idle"
-            ? gt({ context: "subagent status" })`idle`
-            : props.status === "pending"
-              ? gt({ context: "subagent status" })`pending`
-              : props.status === "running"
-                ? gt({ context: "subagent status" })`running`
-                : props.status === "waiting"
-                  ? gt({ context: "subagent status" })`waiting`
-                  : props.status === "completed"
-                    ? gt({ context: "subagent status" })`completed`
-                    : props.status === "failed"
-                      ? gt({ context: "subagent status" })`failed`
-                      : props.status === "cancelled"
-                        ? gt({ context: "subagent status" })`cancelled`
-                        : props.status === "interrupted"
-                          ? gt({ context: "subagent status" })`interrupted`
-                          : (props.status as string).replaceAll("_", " ")}
+          {syncing
+            ? gt`Syncing threads...`
+            : props.status === "idle"
+              ? gt({ context: "subagent status" })`idle`
+              : props.status === "pending"
+                ? gt({ context: "subagent status" })`pending`
+                : props.status === "running"
+                  ? gt({ context: "subagent status" })`running`
+                  : props.status === "waiting"
+                    ? gt({ context: "subagent status" })`waiting`
+                    : props.status === "completed"
+                      ? gt({ context: "subagent status" })`completed`
+                      : props.status === "failed"
+                        ? gt({ context: "subagent status" })`failed`
+                        : props.status === "cancelled"
+                          ? gt({ context: "subagent status" })`cancelled`
+                          : props.status === "interrupted"
+                            ? gt({ context: "subagent status" })`interrupted`
+                            : (props.status as string).replaceAll("_", " ")}
         </span>
         {props.elapsed}
       </div>
+      {props.projectTask && metadata.length === 0 && workspace ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <FolderIcon aria-hidden className="size-3 shrink-0" />
+          <MiddleTruncate value={fileDisplayName(workspace)} className="flex" showTitle={false} />
+        </div>
+      ) : null}
       {metadata.map(({ label, value }, index) => {
         const Icon =
           props.childThread?.branch && !(hasProjectRow && index === 0) ? GitBranchIcon : FolderIcon;

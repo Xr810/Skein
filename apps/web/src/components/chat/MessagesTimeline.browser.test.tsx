@@ -740,6 +740,51 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
+  it("expands the coordinator exchange and opens a delegated task beside it", async () => {
+    setup();
+    using _threadAtom = vi
+      .spyOn(environmentThreadDetails, "threadAtom")
+      .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
+    const onOpenThread = vi.fn();
+    const threadId = "main-chat-project";
+    await using screen = await renderTimeline(
+      [
+        message("Coordinator prompt", {}, threadId + "-message"),
+        message("主对话已就绪", { role: "assistant" }, "ready"),
+        {
+          id: "child",
+          kind: "event",
+          createdAt: CREATED_AT,
+          projectedItem: v2Item("subagent", {
+            threadId,
+            id: "child",
+            title: "Check changes",
+            subagentId: "task",
+            origin: "app_owned",
+            driver: "codex",
+            providerInstanceId: "codex",
+            childThreadId: "child-thread",
+            prompt: "Check changes",
+            result: "Finished review",
+          }),
+        },
+      ],
+      {
+        routeThreadKey: "environment-local:" + threadId,
+        mainChatReplyId: MessageId.make("ready"),
+        onOpenThread,
+      },
+    );
+    const prompt = screen.getByText("Coordinator prompt");
+    await expect.element(prompt).not.toBeVisible();
+    await screen.getByText("Project coordinator ready").click();
+    await expect.element(prompt).toBeVisible();
+    await expect.element(screen.getByText("主对话已就绪")).toBeVisible();
+    expect(screen.buttons("Open Check changes")).toHaveLength(1);
+    await click(screen.button("Open Check changes"));
+    expect(onOpenThread).toHaveBeenCalledWith("child-thread", undefined, "panel");
+  });
+
   it("keeps the work disclosure per thread when a fork shares its agents", async () => {
     setup();
     using _threadAtom = vi

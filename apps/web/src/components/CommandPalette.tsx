@@ -18,6 +18,7 @@ import {
   getCloneDirectoryLeafName,
   getCloneDirectoryPath,
   getDefaultCloneUrl,
+  mainChatThreadId,
   getNewProjectPathPreview,
   getNewProjectPublishTarget,
   getNewProjectPublishTargets,
@@ -209,6 +210,11 @@ import {
   newProjectId,
 } from "../lib/utils";
 import { buildThreadRouteParams } from "../threadRoutes";
+import {
+  captureProjectLanding,
+  followMainChatClone,
+  openProjectMainChat,
+} from "../lib/projectMainChat";
 import {
   applyWslEnvironmentConfiguration,
   parseWslUncPath,
@@ -702,6 +708,7 @@ function OpenCommandPaletteDialog(props: {
     props.openIntent?.kind === "add-project" ? (props.openIntent.draftId ?? null) : null,
   );
   const captureProjectOpen = () => {
+    const unchanged = captureProjectLanding(router);
     const draftId = addProjectDraftId;
     const request = Symbol();
     latestProjectOpen.set(draftId, request);
@@ -720,6 +727,7 @@ function OpenCommandPaletteDialog(props: {
           });
     return {
       pathname: router.latestLocation.pathname,
+      unchanged,
       claim: () => {
         latestProjectOpen.set(draftId, request);
       },
@@ -758,8 +766,14 @@ function OpenCommandPaletteDialog(props: {
   ): Promise<void> => {
     if (!projectOpen.isCurrent()) return;
     if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
-    if (router.latestLocation.pathname === projectOpen.pathname) {
-      await openProjectNewThread(projectRef);
+    const current = () => projectOpen.isCurrent() && projectOpen.unchanged();
+    if (!current()) return;
+    if (addProjectDraftId === null && (await openProjectMainChat(router, projectRef, current)))
+      return;
+    if (current()) {
+      const opened = await openProjectNewThread(projectRef);
+      if (opened && addProjectDraftId === null)
+        followMainChatClone(router, projectRef, opened.draftId);
     }
   };
   const openAddedProject = async (
@@ -1087,6 +1101,14 @@ function OpenCommandPaletteDialog(props: {
         )
       : null;
     const now = new Date().toISOString();
+    if (
+      await openProjectMainChat(
+        router,
+        scopeProjectRef(project.environmentId, project.id),
+        captureProjectLanding(router),
+      )
+    )
+      return;
     // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
     const openableThreads = filterSearchableThreads(readVisibleThreadShells()).filter(
       (thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }),
@@ -1865,7 +1887,9 @@ function OpenCommandPaletteDialog(props: {
 
   if (activeThread != null) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    const overview = activeThread.id === mainChatThreadId(activeThread.projectId);
     const hasSubagents =
+      overview ||
       activeThread.pendingBackgroundTasks.some((task) => task.kind === "subagent") ||
       (activeThread.runningSubagentCount ?? 0) > 0 ||
       activeThreadHasSubagents;
@@ -1873,7 +1897,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:open-thread-subagents",
       searchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
-      title: gt`Show subagents`,
+      title: overview ? gt`Overview` : gt`Show subagents`,
       disabled: !hasSubagents,
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
@@ -2475,6 +2499,16 @@ function OpenCommandPaletteDialog(props: {
         );
       }
       if (await moveDraftToAddedProject(existing, router.latestLocation.pathname)) {
+        closeProjectView();
+        return;
+      }
+      if (
+        await openProjectMainChat(
+          router,
+          scopeProjectRef(existing.environmentId, existing.id),
+          captureProjectLanding(router),
+        )
+      ) {
         closeProjectView();
         return;
       }

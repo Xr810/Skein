@@ -4,6 +4,7 @@ import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
+import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { use, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
@@ -558,7 +559,8 @@ function SubagentTimelineLink(props: {
   const panel = threadId !== null || remoteOpener?.mode === "linked";
   const liveStatus = agent?.status ?? props.status;
   const status = props.event ? props.event.status : liveStatus;
-  const requests = use(TimelineRowCtx)?.subagentRequests;
+  const timeline = use(TimelineRowCtx);
+  const requests = timeline?.subagentRequests;
   const request = !props.event && threadId ? requests?.get(threadId) : undefined;
   const attention = request === "approval" ? gt`Needs approval` : request ? gt`Needs input` : null;
   const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
@@ -573,12 +575,25 @@ function SubagentTimelineLink(props: {
     startedAt: isoOrNull(agent?.startedAt ?? props.startedAt),
     completedAt: isoOrNull(agent?.completedAt ?? props.completedAt),
   };
+  const projectTask =
+    !props.background &&
+    !props.event &&
+    props.origin === "app_owned" &&
+    timeline?.threadRef?.threadId === props.parentRef.threadId &&
+    isMainChatThread(props.parentRef.threadId);
   const tooltip = (
     <SubagentTimelineTooltip
       {...props}
+      projectTask={projectTask}
       threadId={threadId}
       remote={remote}
-      elapsed={agent ? <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} /> : null}
+      elapsed={
+        projectTask ? (
+          <AgentElapsed agent={timing} />
+        ) : agent ? (
+          <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} />
+        ) : null
+      }
       model={agent?.executedModel ?? agent?.model ?? null}
       modelSelection={agent?.modelSelection}
       status={liveStatus}
@@ -645,6 +660,46 @@ function SubagentTimelineLink(props: {
         </TooltipTrigger>
         <ThreadHoverCardPopup {...BACKGROUND_WORK_TOOLTIP}>{tooltip}</ThreadHoverCardPopup>
       </Tooltip>
+    );
+  }
+
+  if (projectTask) {
+    const Card = open ? "button" : "div";
+    return (
+      <Card
+        data-v2-item-type="subagent"
+        data-project-task={props.subagentId}
+        className={cn(
+          "my-1.5 block w-full max-w-80 rounded-xl border border-border/70 bg-card px-2 text-start",
+          open &&
+            "cursor-pointer transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
+        )}
+        aria-description={statusLabel}
+        {...(open
+          ? {
+              type: "button" as const,
+              "aria-label": gt`Open ${{ title: props.title }}`,
+              ...trigger(
+                (intent) =>
+                  open(
+                    panel && intent === "primary"
+                      ? "panel"
+                      : panel && intent === "alternate"
+                        ? "main"
+                        : intent,
+                  ),
+                { panel },
+              ),
+            }
+          : {})}
+      >
+        {attention ? (
+          <span className="block px-1 pt-2 text-xs font-medium text-warning-foreground">
+            {attention}
+          </span>
+        ) : null}
+        {tooltip}
+      </Card>
     );
   }
 
@@ -745,13 +800,13 @@ function SubagentTimelineLink(props: {
 
 function SubagentTimelineTooltip(
   props: Parameters<typeof SubagentTimelineLink>[0] & {
+    projectTask: boolean;
     model: string | null;
     modelSelection: OrchestrationV2Subagent["modelSelection"];
     elapsed: ReactNode;
   },
 ) {
   const environmentId = props.parentRef.environmentId;
-  // Read providers only in the open popup to avoid per-row subscriptions.
   const providers = useAtomValue(
     providersIgnoringCheckedAtAtom(props.remote?.environmentId ?? environmentId),
   );
@@ -774,6 +829,7 @@ function SubagentTimelineTooltip(
   );
   return (
     <SubagentTooltipContent
+      projectTask={props.projectTask}
       title={formatSubagentDisplayTitle(child?.title ?? props.title)}
       model={props.model}
       providerInstanceId={providerInstanceId}

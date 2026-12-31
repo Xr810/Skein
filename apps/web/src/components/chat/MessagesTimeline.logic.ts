@@ -707,6 +707,7 @@ type MessagesTimelineRowContent =
       createdAt: string;
       message: ChatMessage;
       projectedItem?: OrchestrationV2ProjectedTurnItem;
+      readyReply?: string;
       showAssistantMeta: boolean;
       /** The footer moved to an assistant-meta row below this run's trailing rows. */
       assistantMetaBelow?: boolean;
@@ -1005,7 +1006,10 @@ function deriveUnsettledRunId(
 }
 
 // Keep small live batches visible when their launching turn settles.
-function liveSubagentCardEntryIds(entries: ReadonlyArray<TimelineEntry>): ReadonlySet<string> {
+function liveSubagentCardEntryIds(
+  entries: ReadonlyArray<TimelineEntry>,
+  mainChatThreadId?: ThreadId | null,
+): ReadonlySet<string> {
   const visible = new Set<string>();
   let batch: Array<Extract<TimelineEntry, { kind: "event" }>> = [];
   const flush = () => {
@@ -1024,6 +1028,8 @@ function liveSubagentCardEntryIds(entries: ReadonlyArray<TimelineEntry>): Readon
       continue;
     }
     const item = entry.projectedItem.item;
+    if (mainChatThreadId && item.threadId === mainChatThreadId && item.origin === "app_owned")
+      visible.add(entry.id);
     const previous = batch.at(-1)?.projectedItem.item;
     if (
       previous !== undefined &&
@@ -1729,12 +1735,17 @@ function attachTrailingToolGroupsToAssistant(
 }
 
 // Hide delegation rows only when task ids identify durable child cards; prompts can repeat.
-function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
+function withoutSubagentDelegationRows(
+  entries: ReadonlyArray<TimelineEntry>,
+  mainChatThreadId?: ThreadId | null,
+) {
+  const latestTask = mainChatThreadId ? new Map<string, TimelineEntry>() : null;
   const childrenByRun = new Map<RunId, Set<string>>();
   for (const entry of entries) {
     if (entry.kind !== "event" || entry.projectedItem.item.type !== "subagent") continue;
     const item = entry.projectedItem.item;
     if (item.origin !== "app_owned" || item.runId === null) continue;
+    if (item.threadId === mainChatThreadId) latestTask?.set(item.subagentId, entry);
     const children = childrenByRun.get(item.runId) ?? new Set<string>();
     children.add(item.subagentId);
     childrenByRun.set(item.runId, children);
@@ -1742,6 +1753,11 @@ function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
   if (childrenByRun.size === 0) return entries;
 
   return entries.filter((entry) => {
+    if (latestTask && entry.kind === "event" && entry.projectedItem.item.type === "subagent") {
+      const item = entry.projectedItem.item;
+      if (item.threadId === mainChatThreadId && item.origin === "app_owned" && item.runId !== null)
+        return latestTask.get(item.subagentId) === entry;
+    }
     if (entry.kind !== "work" || workEntryDisplayIndicatesToolFailure(entry.entry)) return true;
     const item = entry.entry.projectedItem?.item ?? entry.entry.structuredPayload;
     if (
@@ -1864,6 +1880,7 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
 function timelineRowEntries(
   input: Pick<
     MessagesTimelineRowsInput,
+    | "mainChatThreadId"
     | "timelineEntries"
     | "toolCallVisibility"
     | "revealedMessageId"
@@ -1910,7 +1927,7 @@ function timelineRowEntries(
         entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
     );
   }
-  return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
+  return withoutSubagentDelegationRows(settleSupersededReasoning(shown), input.mainChatThreadId);
 }
 
 function deriveTimelineTurnFolds(
@@ -1955,6 +1972,8 @@ function deriveTimelineTurnFolds(
 export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
+    mainChatThreadId?: ThreadId | null;
+    mainChatReplyId?: MessageId | null;
     timelineEntries: ReadonlyArray<TimelineEntry>;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
     latestRun?: TimelineLatestRun | null;
@@ -2023,7 +2042,7 @@ export function deriveMessagesTimelineRows(
   const pendingSecrets: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
-  const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
+  const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries, input.mainChatThreadId);
   const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
   const supersededFoldsByAnchorEntryId = deriveSupersededAttemptFolds(
     timelineEntries,
@@ -3003,6 +3022,27 @@ export function deriveMessagesTimelineRows(
       revertTurnCount: revertTurnCountByUserMessageId.get(steer.message.id),
     });
   }
+  if (input.mainChatThreadId && input.mainChatReplyId) {
+    const promptId = `${input.mainChatThreadId}-message`;
+    const index = nextRows.findIndex(
+      (row) => row.kind === "message" && row.message.id === promptId,
+    );
+    const prompt = nextRows[index];
+    const replyIndex = nextRows.findIndex(
+      (row) => row.kind === "message" && row.message.id === input.mainChatReplyId,
+    );
+    const reply = nextRows[replyIndex];
+    if (
+      prompt?.kind === "message" &&
+      reply?.kind === "message" &&
+      reply.message.id === input.mainChatReplyId &&
+      input.revealedMessageId !== promptId &&
+      input.revealedMessageId !== input.mainChatReplyId
+    ) {
+      nextRows[index] = { ...prompt, readyReply: reply.message.text };
+      nextRows.splice(replyIndex, 1);
+    }
+  }
   const result = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
@@ -3516,6 +3556,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.message === bm.message &&
         a.projectedItem === bm.projectedItem &&
+        a.readyReply === bm.readyReply &&
         a.showAssistantMeta === bm.showAssistantMeta &&
         a.assistantMetaBelow === bm.assistantMetaBelow &&
         a.suppressEmptyResponse === bm.suppressEmptyResponse &&

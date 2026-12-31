@@ -45,6 +45,8 @@ import {
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
   partitionThreadList,
+  isProjectMainChat,
+  placeProjectMainChats,
   PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
   canLeadThreadList,
@@ -605,7 +607,7 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
-  const partition = partitionSidebarThreads({
+  const rawPartition = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
@@ -617,6 +619,17 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
+  const partition =
+    folderGroups === null
+      ? rawPartition
+      : {
+          ...rawPartition,
+          ...placeProjectMainChats(
+            rawPartition.pinnedThreads,
+            rawPartition.activeThreads,
+            folderGroups,
+          ),
+        };
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
@@ -688,6 +701,7 @@ function useSidebarThreads(input: {
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
+            mainChat: folder.threads.find(isProjectMainChat),
             collapsed,
             threads: listsAll
               ? folder.threads
@@ -1746,6 +1760,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ...(state ? { state } : {}),
     });
   };
+
+  const openProjectMainChat = useStableCallback((thread: EnvironmentThreadShell) => {
+    void navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
+  });
 
   const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
     clearSelection();
@@ -4373,6 +4391,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onDragProject={manualProjectOrder ? setDraggedProjectKey : undefined}
                               draggedProject={draggedProject}
                               onDropProject={dropProject}
+                              mainChat={folder.mainChat}
+                              onOpenMainChat={openProjectMainChat}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}

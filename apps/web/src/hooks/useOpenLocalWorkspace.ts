@@ -19,6 +19,8 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { reportProjectFailure } from "./useProjectGroupUpdate";
 import { useNewThreadHandler } from "./useHandleNewThread";
+import { useRouter } from "@tanstack/react-router";
+import { captureProjectLanding, openProjectMainChat } from "../lib/projectMainChat";
 
 /**
  * Opens a folder on this computer as a project in this computer's environment: an
@@ -27,6 +29,7 @@ import { useNewThreadHandler } from "./useHandleNewThread";
  * environment's projects have loaded, so a known folder is not added twice.
  */
 export function useOpenLocalWorkspace() {
+  const router = useRouter();
   const m = useMessages();
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
   const localConnectedWithConfig = useEnvironmentConnectedWithConfig(localEnvironmentId);
@@ -38,8 +41,9 @@ export function useOpenLocalWorkspace() {
   const shellHasSnapshot = useEnvironmentShellHasSnapshot(localEnvironmentId);
   const ready = localConnectedWithConfig && shellHasSnapshot;
 
-  const open = (request: DesktopAppActivationRequest) =>
-    handleDesktopAppActivationRequest(request, {
+  const open = (request: DesktopAppActivationRequest) => {
+    const current = captureProjectLanding(router);
+    return handleDesktopAppActivationRequest(request, {
       getTarget: () => {
         if (localEnvironmentId === null) return null;
         const localEnvironment = readEnvironment(localEnvironmentId);
@@ -82,7 +86,7 @@ export function useOpenLocalWorkspace() {
       waitForProject: async (projectRef) => {
         await waitForProject(projectRef);
       },
-      openThread: (projectRef) => {
+      openThread: async (projectRef) => {
         const project = readProjects().find(
           (candidate) =>
             candidate.environmentId === projectRef.environmentId &&
@@ -97,9 +101,11 @@ export function useOpenLocalWorkspace() {
             reportProjectFailure(m(msg("Failed to unarchive project")), result, m),
           );
         }
-        return openThread(projectRef);
+        const main = await openProjectMainChat(router, projectRef, current);
+        return main ?? (current() ? openThread(projectRef) : null);
       },
     });
+  };
 
   return { ready, open };
 }

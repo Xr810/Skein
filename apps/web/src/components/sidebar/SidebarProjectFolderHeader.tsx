@@ -2,7 +2,15 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
-import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  PinIcon,
+  PlusIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleXIcon,
+  ClockIcon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";
 
@@ -19,11 +27,18 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
-const FOLDER_DOT_CLASS_NAME = {
-  attention: "bg-warning",
-  failed: "bg-error",
-  unread: "bg-success",
-  working: "bg-info",
+const FOLDER_STATUS_COLOR = {
+  attention: "text-warning",
+  failed: "text-error",
+  unread: "text-success",
+  working: "text-info",
+} as const;
+
+const FOLDER_STATUS_ICON = {
+  attention: CircleAlertIcon,
+  failed: CircleXIcon,
+  unread: CircleCheckIcon,
+  working: ClockIcon,
 } as const;
 
 const FOLDER_DOT_LABEL = {
@@ -52,6 +67,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   /** The one machine the folder is on, or null when it spans machines or there is only one. */
   machine: string | null;
   collapsed: boolean;
+  mainChat: EnvironmentThreadShell | undefined;
+  onOpenMainChat: (thread: EnvironmentThreadShell) => void;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
@@ -91,7 +108,18 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
-  const hasCount = collapsed && hiddenThreads.length > 0;
+  const { mainChat } = props;
+  const StatusIcon = dot && collapsed && mainChat ? FOLDER_STATUS_ICON[dot] : null;
+  const hasCount = collapsed && hiddenThreads.length > 0 && (!mainChat || dot !== null);
+  const chevron = (
+    <ChevronDownIcon
+      aria-hidden
+      className={cn(
+        "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+        collapsed && "-rotate-90",
+      )}
+    />
+  );
   return (
     <li
       data-testid="sidebar-project-folder"
@@ -99,9 +127,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     >
       <button
         type="button"
-        data-sidebar-row={rowId}
+        data-sidebar-row={mainChat ? undefined : rowId}
+        data-sidebar-action-for={mainChat ? rowId : undefined}
         data-project-folder={group.projectKey}
-        aria-expanded={!collapsed}
+        aria-expanded={mainChat ? undefined : !collapsed}
         draggable={!!props.onDragProject}
         onDragStart={(event) => {
           event.dataTransfer.setData(PROJECT_DRAG_TYPE, "");
@@ -130,7 +159,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           props.onDropProject(group);
         }}
         data-thread-move-over={dragOver ? "" : undefined}
-        onClick={() => props.onToggle(group)}
+        onClick={() => (mainChat ? props.onOpenMainChat(mainChat) : props.onToggle(group))}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(
@@ -189,7 +218,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         ) : null}
         {dot ? (
-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
+          <span
+            className={cn(
+              "shrink-0",
+              FOLDER_STATUS_COLOR[dot],
+              !StatusIcon && "size-1.5 rounded-full bg-current",
+            )}
+          >
+            {StatusIcon ? <StatusIcon aria-hidden className="size-3.5" /> : null}
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}
@@ -207,14 +243,20 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             </span>
           ) : null}
         </span>
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
-            collapsed && "-rotate-90",
-          )}
-        />
+        {mainChat ? <span className="size-3 shrink-0" /> : chevron}
       </button>
+      {mainChat ? (
+        <button
+          type="button"
+          data-sidebar-row={rowId}
+          aria-label={group.displayName}
+          aria-expanded={!collapsed}
+          className="absolute inset-y-0 right-0 flex w-6 cursor-pointer items-center justify-center rounded-(--control-radius) hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          onClick={() => props.onToggle(group)}
+        >
+          {chevron}
+        </button>
+      ) : null}
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
       <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
         <SharedTooltipTrigger

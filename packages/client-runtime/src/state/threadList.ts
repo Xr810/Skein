@@ -1,4 +1,5 @@
 import { ProjectId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   foldSearchQuery,
   isMessageWordMatch,
@@ -8,6 +9,7 @@ import {
 } from "@t3tools/shared/paletteSearch";
 
 import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
+import { isMainChatThread, mainChatThreadId } from "../operations/mainChat.ts";
 import { threadKey as threadEntityKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { OlderSettledScope } from "./olderSettledThreads.ts";
@@ -32,6 +34,31 @@ import {
   sortSettledThreads,
   type SettledThreadTimestampInput,
 } from "./threadSort.ts";
+
+export function isProjectMainChat(thread: Pick<EnvironmentThreadShell, "id" | "projectId">) {
+  return isMainChatThread(thread.id) && thread.id === mainChatThreadId(thread.projectId);
+}
+
+// Only change placement in the folder view. Pin state and the other shelves stay intact.
+export function placeProjectMainChats<T extends EnvironmentThreadShell>(
+  pinnedThreads: readonly T[],
+  activeThreads: readonly T[],
+  groups: readonly { readonly memberProjectRefs: readonly ScopedProjectRef[] }[],
+) {
+  const candidates = [
+    ...pinnedThreads.filter(isProjectMainChat),
+    ...activeThreads.filter(isProjectMainChat),
+  ];
+  if (candidates.length === 0) return { pinnedThreads, activeThreads };
+  // Project snapshots can arrive after their pinned threads during reconnect.
+  const key = (ref: ScopedProjectRef) => `${ref.environmentId}:${ref.projectId}`;
+  const projects = new Set(groups.flatMap((group) => group.memberProjectRefs.map(key)));
+  const mainChats = new Set(candidates.filter((thread) => projects.has(key(thread))));
+  return {
+    pinnedThreads: pinnedThreads.filter((thread) => !mainChats.has(thread)),
+    activeThreads: [...mainChats, ...activeThreads.filter((thread) => !mainChats.has(thread))],
+  };
+}
 
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;

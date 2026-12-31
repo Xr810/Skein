@@ -1805,7 +1805,106 @@ describe("sidebar thread project name", () => {
   });
 });
 
+it("keeps the pinned main chat and project name together in the default sidebar", async () => {
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const local = project("coordinator");
+  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    {
+      ...threadShell(local.id, 1),
+      id: ThreadId.make("main-chat-coordinator"),
+      pinnedAt: local.createdAt,
+    },
+  ]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const rows = screen.container.querySelectorAll("[data-thread-item]");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.textContent).toContain("coordinator");
+  expect(rows[0]?.textContent).toContain("Thread 1");
+});
+
 describe("boring sidebar", () => {
+  it.each([true, false])(
+    "keeps a renamed project main chat first and separates opening from folding (pinned=%s)",
+    async (pinned) => {
+      using stack = new DisposableStack();
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+      const local = project("coordinator");
+      vi.mocked(useProjects).mockReturnValue([local]);
+      const startThread = vi.fn().mockResolvedValue(null);
+      const projectRef = { projectId: local.id, environmentId: local.environmentId };
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: null,
+        defaultProjectRef: projectRef,
+        defaultProjectFallbackReady: true,
+        handleNewThread: startThread,
+        routeDraftId: null,
+        routeThreadRef: null,
+      });
+      stack.defer(() => vi.mocked(useHandleNewThread).mockReset());
+      const main = {
+        ...threadShell(local.id, 1),
+        id: ThreadId.make("main-chat-coordinator"),
+        pinnedAt: pinned ? local.createdAt : null,
+        hasPendingUserInput: true,
+      };
+      vi.mocked(useQuietThreadShells).mockReturnValue([
+        threadShell(local.id, 0),
+        main,
+        { ...threadShell(local.id, 2), pinnedAt: local.createdAt },
+      ]);
+      vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+        { router: "/local/thread-0" },
+      );
+      const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+      const rows = () =>
+        Array.from(
+          screen.container.querySelectorAll("[data-project-folder], [data-thread-item]"),
+          (row) =>
+            row.hasAttribute("data-project-folder")
+              ? "coordinator"
+              : row.textContent?.match(/Thread [0-9]/u)?.[0],
+        );
+      expect(rows()).toEqual(["Thread 2", "coordinator", "Thread 1", "Thread 0"]);
+      const arrow = screen.container.querySelector<HTMLButtonElement>(
+        '[data-testid="sidebar-project-folder"] [aria-expanded]',
+      )!;
+      await act(() => arrow.click());
+      expect(rows()).toEqual(["Thread 2", "coordinator"]);
+      await userEvent.click(screen.getByRole("button", { name: "New thread in coordinator" }));
+      expect(startThread).toHaveBeenCalledExactlyOnceWith(projectRef);
+      expect(navigate).not.toHaveBeenCalled();
+      await act(() =>
+        screen.container.querySelector<HTMLButtonElement>("[data-project-folder]")!.click(),
+      );
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          params: expect.objectContaining({
+            threadId: main.id,
+            environmentId: local.environmentId,
+          }),
+        }),
+      );
+      await act(() => arrow.click());
+      expect(rows()).toEqual(["Thread 2", "coordinator", "Thread 1", "Thread 0"]);
+    },
+  );
+
   it("lists threads that wait on you above the project folders and names each folder's machine", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();

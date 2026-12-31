@@ -1,3 +1,5 @@
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { mainChatReadyReply } from "@t3tools/client-runtime/user-message";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
@@ -27,7 +29,8 @@ export function ThreadTimeline({
   syncing,
   detailLoading,
   ...timelineProps
-}: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
+}: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries" | "mainChatReplyId" | "runs"> & {
+  runs: ReadonlyArray<OrchestrationV2Run>;
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   /** Without the nodes: every tool call replaces them, so the timeline reads them itself. */
@@ -66,7 +69,16 @@ export function ThreadTimeline({
   }, [activeThreadKey, detailLoading, entries]);
   return (
     <FileLinkOpenerContext value={openFileLinkFromChat}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      <MessagesTimeline
+        {...timelineProps}
+        syncing={syncing}
+        timelineEntries={displayedEntries}
+        mainChatReplyId={mainChatReadyReply(
+          threadDetailRef?.threadId,
+          timelineProps.runs[0],
+          visibleTurnItems,
+        )}
+      />
     </FileLinkOpenerContext>
   );
 }

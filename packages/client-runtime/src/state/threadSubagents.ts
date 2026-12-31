@@ -20,6 +20,8 @@ import {
   type SubagentWorkflowGroup,
 } from "./subagentRuntime.ts";
 import { selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
+import { subagentCardDetail, subagentDetailPreview } from "./subagentDisplay.ts";
+import { subagentRequest } from "./threadShell.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -448,6 +450,64 @@ export interface ThreadSubagentOverviewRow {
   readonly completedAt: DateTime.Utc | null;
   readonly updatedAt: DateTime.Utc | null;
   readonly sortTimeMs: number;
+}
+
+export const projectTaskSections = [
+  "attention",
+  "failed",
+  "running",
+  "pending",
+  "waiting",
+  "review",
+  "syncing",
+  "idle",
+  "stopped",
+  "completed",
+  "settled",
+] as const;
+
+export type ProjectTaskSection = (typeof projectTaskSections)[number];
+
+export function projectTaskDetail(row: ThreadSubagentOverviewRow): string | null {
+  const { childShell, subagent, status } = row;
+  if (status === "failed" && childShell?.lastError?.trim()) return childShell.lastError;
+  if (isTerminalSubagentStatus(status) && subagent?.result) {
+    const preview = subagentDetailPreview({ status, result: subagent.result });
+    if (subagentCardDetail(preview)) return preview;
+  }
+  if (status !== "completed" && subagent?.progress?.trim()) return subagent.progress;
+  const message = childShell?.latestVisibleMessage;
+  // A reused child can still show the previous run's answer while the next one syncs.
+  const runStart = Math.max(
+    dateTimeMillis(row.startedAt),
+    dateTimeMillis(childShell?.latestRunRequestedAt),
+  );
+  if (message?.role !== "assistant" || dateTimeMillis(message.updatedAt) < runStart) return null;
+  return subagentDetailPreview({ status, result: message.text });
+}
+
+export function projectTaskSection(row: ThreadSubagentOverviewRow): ProjectTaskSection {
+  const { childShell, status } = row;
+  if (childShell && subagentRequest(childShell)) return "attention";
+  if (status === "failed") return "failed";
+  if (status === "running" || status === "pending" || status === "waiting") return status;
+  if (row.workflowGroup && row.subtreeActive) return "running";
+  if (
+    (childShell?.interactionMode === "plan" && childShell.hasActionableProposedPlan) ||
+    childShell?.pullRequests?.some(
+      ({ source, snapshot }) =>
+        source !== "stack-dismissed" &&
+        snapshot?.state === "open" &&
+        !snapshot.isDraft &&
+        snapshot.reviewDecision === "review-required",
+    )
+  ) {
+    return "review";
+  }
+  if (childShell?.settledOverride === "settled") return "settled";
+  if (status === "cancelled" || status === "interrupted") return "stopped";
+  if (status === "idle") return row.rawSubagent?.parked ? "waiting" : "idle";
+  return projectTaskDetail(row)?.trim() ? "completed" : "syncing";
 }
 
 export interface ThreadSubagentsOverview {

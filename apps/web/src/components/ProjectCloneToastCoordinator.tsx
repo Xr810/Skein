@@ -1,5 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useParams } from "@tanstack/react-router";
+import { useParams, useRouter } from "@tanstack/react-router";
+import { mainChatThreadId } from "@t3tools/client-runtime/operations/projects";
+import { captureProjectLanding, openProjectMainChat } from "../lib/projectMainChat";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   type AtomCommandResult,
@@ -76,7 +78,12 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
   const clones = useEnvironmentProjectClones(environmentId);
   const toastHolds = useProjectCloneToastHolds();
   const handleNewThread = useNewThreadHandler();
-  const { draftId: routeDraftId } = useParams({ strict: false });
+  const router = useRouter();
+  const {
+    draftId: routeDraftId,
+    environmentId: routeEnvironment,
+    threadId: routeThread,
+  } = useParams({ strict: false });
   const cancelClone = useAtomCommand(sourceControlEnvironment.cancelProjectClone, {
     reportFailure: false,
   });
@@ -87,14 +94,18 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
   const toasts = useRef(new Map<ProjectId, TrackedToast>());
   const liveClones = useRef<ReadonlySet<ProjectId>>(new Set());
 
-  const isViewingProjectDraft = (projectId: ProjectId) => {
+  const isViewingClone = (projectId: ProjectId) => {
+    if (routeEnvironment === environmentId && routeThread === mainChatThreadId(projectId))
+      return true;
     if (!routeDraftId) return false;
     const draft = useComposerDraftStore.getState().getDraftSession(routeDraftId as DraftId);
     return draft?.environmentId === environmentId && draft.projectId === projectId;
   };
 
-  const openProject = (projectId: ProjectId) => {
-    void handleNewThread(scopeProjectRef(environmentId, projectId));
+  const openProject = async (projectId: ProjectId) => {
+    const ref = scopeProjectRef(environmentId, projectId);
+    const current = captureProjectLanding(router);
+    if (!(await openProjectMainChat(router, ref, current)) && current()) await handleNewThread(ref);
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens, updates and closes imperative toastManager toasts to match the current project clones
@@ -115,7 +126,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
       };
       const ref = { environmentId, projectId: clone.projectId };
       if (clone.phase === "done") finishMainChatClone(appAtomRegistry, ref);
-      if (isViewingProjectDraft(clone.projectId)) {
+      if (isViewingClone(clone.projectId)) {
         silenceProjectCloneToasts(ref);
         closeToast();
         continue;
@@ -191,7 +202,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
             onClick: () => {
               silenceProjectCloneToasts(ref);
               closeToast();
-              openProject(clone.projectId);
+              void openProject(clone.projectId);
             },
           },
           data: { hideCopyButton: true },
@@ -245,7 +256,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
     cancelClone,
     clones,
     environmentId,
-    isViewingProjectDraft,
+    isViewingClone,
     openProject,
     removeClonedProject,
     retryClone,

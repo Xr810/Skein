@@ -191,6 +191,8 @@ export interface RightPanelTabsProps {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   subagentsAvailable?: boolean;
+  projectOverview?: boolean;
+  pendingRequestCount?: number;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
@@ -386,6 +388,7 @@ function RightPanelEmptyState(props: {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   subagentsAvailable: boolean;
+  projectOverview?: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
 }) {
@@ -456,7 +459,7 @@ function RightPanelEmptyState(props: {
     ...(props.onAddSubagents
       ? [
           {
-            label: msg("Subagents"),
+            label: props.projectOverview ? msg("Overview") : msg("Subagents"),
             description: msg("Watch and open subagents running for this thread."),
             icon: Bot,
             shortcut: "A",
@@ -659,6 +662,8 @@ function surfaceTitle(
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
   resolve: MessageResolver = mSource,
+  overview = false,
+  pending = 0,
 ): string {
   switch (surface.kind) {
     case "diff":
@@ -679,6 +684,7 @@ function surfaceTitle(
     case "pull-requests":
       return resolve(msg("Linked items"));
     case "subagents":
+      if (overview) return resolve(msg("Overview")) + (pending ? ` (${pending})` : "");
       return resolve(msg("Subagents"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
@@ -1429,7 +1435,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     ...(props.onAddSubagents
       ? [
           {
-            label: msg("Subagents"),
+            label: props.projectOverview ? msg("Overview") : msg("Subagents"),
             icon: Bot,
             shortcut: "A",
             available: props.subagentsAvailable === true,
@@ -1723,6 +1729,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 props.previewSessions,
                 props.terminalLabelsById,
                 messages,
+                props.projectOverview,
+                props.pendingRequestCount,
               ),
             }}`
           : gt`Workspace panel`
@@ -1802,6 +1810,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         props.previewSessions,
                         props.terminalLabelsById,
                         messages,
+                        props.projectOverview,
+                        props.pendingRequestCount,
                       )}
                       audio={tabAudioState(
                         previewTabId ? (props.desktopByTabId[previewTabId] ?? null) : null,
@@ -2006,6 +2016,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
             subagentsAvailable={props.subagentsAvailable === true}
+            projectOverview={props.projectOverview === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />

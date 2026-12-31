@@ -1,3 +1,4 @@
+import { captureProjectLanding, openProjectMainChat } from "../lib/projectMainChat";
 import {
   createFileRoute,
   redirect,
@@ -92,6 +93,9 @@ function WelcomeRouteView() {
         onDone={async (projectRef) => {
           setDismissed(true);
           if (projectRef !== undefined) {
+            const current = captureProjectLanding(router);
+            if ((await openProjectMainChat(router, projectRef, current, true)) || !current())
+              return;
             await openNewThread(projectRef, { replace: true }).catch(() =>
               navigate({ to: "/", replace: true }),
             );

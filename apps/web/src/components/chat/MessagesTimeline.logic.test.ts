@@ -30,6 +30,8 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
+import { MAIN_CHAT_PROMPT } from "@t3tools/client-runtime/operations/projects";
+import { mainChatReadyReply } from "@t3tools/client-runtime/user-message";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
@@ -4048,8 +4050,95 @@ describe("live subagents after their parent turn settles", () => {
     prompt: `Inspect ${id}`,
     result: null,
   });
-  const rowsFor = (children: ReadonlyArray<OrchestrationV2TurnItem>) =>
+  it("folds only the matching successful coordinator exchange and leaves both originals searchable", () => {
+    const mainChatThreadId = ThreadId.make("main-chat-project");
+    const userMessageId = MessageId.make(`${mainChatThreadId}-message`);
+    const run = {
+      threadId: mainChatThreadId,
+      ordinal: 1,
+      id: runId,
+      userMessageId,
+      status: "completed",
+    } as const;
+    const prompt = {
+      ...base("init", 1),
+      threadId: mainChatThreadId,
+      status: "completed",
+      type: "user_message",
+      messageId: userMessageId,
+      inputIntent: "turn_start",
+      createdBy: "user",
+      creationSource: "web",
+      text: MAIN_CHAT_PROMPT,
+      attachments: [],
+    } as const;
+    const answer = {
+      ...base("ready", 2),
+      threadId: mainChatThreadId,
+      status: "completed",
+      type: "assistant_message",
+      messageId: MessageId.make("ready"),
+      text: "主对话已就绪",
+      streaming: false,
+    } as const;
+    const visibleTurnItems = [projected(prompt), projected(answer)];
+    const mainChatReplyId = mainChatReadyReply(mainChatThreadId, run, visibleTurnItems);
+    const preparation = {
+      ...base("prepare", 1),
+      threadId: mainChatThreadId,
+      status: "completed",
+      type: "command_execution",
+      input: "Preparing workspace",
+      output: "Workspace preparation completed.",
+      exitCode: 0,
+    } as const;
+    expect(
+      mainChatReadyReply(mainChatThreadId, run, [prompt, preparation, answer].map(projected)),
+    ).toBe(answer.messageId);
+    expect(
+      mainChatReadyReply(
+        mainChatThreadId,
+        run,
+        [prompt, { ...preparation, input: "pwd" }, answer].map(projected),
+      ),
+    ).toBeNull();
+    expect(mainChatReplyId).toBe(answer.messageId);
+    const input = {
+      mainChatThreadId,
+      mainChatReplyId,
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems,
+        optimisticMessages: [],
+      }),
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    };
+    expect(deriveMessagesTimelineRows(input)).toMatchObject([
+      { readyReply: answer.text, message: { text: MAIN_CHAT_PROMPT } },
+    ]);
+    expect(
+      deriveMessagesTimelineRows({ ...input, revealedMessageId: answer.messageId }),
+    ).toHaveLength(2);
+    expect(
+      mainChatReadyReply(mainChatThreadId, { ...run, status: "failed" }, visibleTurnItems),
+    ).toBeNull();
+    expect(
+      mainChatReadyReply(mainChatThreadId, { ...run, ordinal: 2 }, visibleTurnItems),
+    ).toBeNull();
+    for (const items of [
+      [{ ...prompt, text: "other" }, answer],
+      [{ ...prompt, messageId: MessageId.make("other") }, answer],
+      [prompt, { ...answer, runId: RunId.make("other") }],
+      [prompt, { ...answer, streaming: true }],
+      [prompt, { ...answer, text: "主对话已就绪。" }],
+      [prompt, answer, answer],
+    ])
+      expect(mainChatReadyReply(mainChatThreadId, run, items.map(projected))).toBeNull();
+  });
+  const rowsFor = (children: ReadonlyArray<OrchestrationV2TurnItem>, mainChatThreadId?: ThreadId) =>
     deriveMessagesTimelineRows({
+      mainChatThreadId: mainChatThreadId ?? null,
       timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: (
           [
@@ -4116,6 +4205,15 @@ describe("live subagents after their parent turn settles", () => {
     },
   );
 
+  it("keeps a completed project task visible exactly once when the parent folds", () => {
+    const mainChatThreadId = ThreadId.make("main-chat-project");
+    const task = { ...child("done", 3, "completed"), threadId: mainChatThreadId };
+    const earlier = { ...task, id: TurnItemId.make("earlier") };
+    const rows = rowsFor([earlier, task], mainChatThreadId);
+    expect(rows.find((row) => row.kind === "event")).not.toHaveProperty("subagents");
+    expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "done", "assistant"]);
+    expect(rowsFor([task]).map((row) => row.id)).not.toContain("done");
+  });
   it("keeps a launch batch visible while any member is still running", () => {
     const rows = rowsFor([child("done", 3, "completed"), child("live", 4, "running")]);
     expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "done", "assistant"]);

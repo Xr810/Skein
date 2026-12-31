@@ -1,3 +1,4 @@
+import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -2430,10 +2431,13 @@ export default function ChatView(props: ChatViewProps) {
     childSubagentShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
   });
+  const projectOverview =
+    isServerThread && activeThreadId !== null && isMainChatThread(activeThreadId);
   const subagentsSurfaceAvailable =
     isServerThread &&
     activeThreadId !== null &&
-    (pendingSubagentTasks.length > 0 ||
+    (projectOverview ||
+      pendingSubagentTasks.length > 0 ||
       (activeThreadShell?.runningSubagentCount ?? 0) > 0 ||
       hasAnyThreadSubagents({
         currentThreadId: activeThreadId,
@@ -2464,8 +2468,22 @@ export default function ChatView(props: ChatViewProps) {
       : hasActiveSubagents
         ? ("running" as const)
         : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Offer the overview once per main thread through the persisted panel store.
+  useEffect(() => {
+    if (
+      projectOverview &&
+      activeThreadRef &&
+      !embedded &&
+      !shouldUsePlanSidebarSheet &&
+      !poppedOut
+    ) {
+      useRightPanelStore
+        .getState()
+        .openProactive(activeThreadRef, { kind: "subagents", key: "main-chat-overview" }, 0);
+    }
+  }, [projectOverview, activeThreadRef, embedded, shouldUsePlanSidebarSheet, poppedOut]);
   const proactiveSubagents =
-    isServerThread && !embedded
+    isServerThread && !embedded && !projectOverview
       ? deriveProactiveSubagentsKey({
           subagents: projectedSubagents,
           childSubagentShells,
@@ -5003,6 +5021,8 @@ export default function ChatView(props: ChatViewProps) {
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
           subagentsAvailable={subagentsSurfaceAvailable}
+          projectOverview={projectOverview}
+          pendingRequestCount={subagentRequests?.size ?? 0}
           subagentsStatus={subagentsTabStatus}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
