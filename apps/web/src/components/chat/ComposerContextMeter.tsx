@@ -1,5 +1,7 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useState } from "react";
+import { useCompactionHistory } from "../../hooks/useCompactionHistory";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
@@ -9,10 +11,10 @@ import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle } from "../ui/popov
 
 export function ComposerContextMeter({
   usage,
-  compactions,
+  threadRef,
 }: {
   usage: ContextWindowSnapshot | null;
-  compactions: ReadonlyArray<ThreadStructureVisibleTurnItem>;
+  threadRef: ScopedThreadRef | null;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -30,14 +32,11 @@ export function ComposerContextMeter({
           { label: gt`Output`, value: output, color: "bg-success" },
         ]
       : [{ label: gt`Used`, value: used ?? 0, color: "bg-info" }];
-  const history = compactions
-    .flatMap(({ item }) =>
-      item.type === "compaction" && item.status === "completed" ? [item] : [],
-    )
-    .reverse();
+  const [open, setOpen] = useState(false);
+  const { history, isLoading, isError } = useCompactionHistory(threadRef, open);
   const percentText = percent != null ? gt`${{ used: Math.round(percent) }}% used` : null;
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         type="button"
         aria-label={gt`Context window`}
@@ -122,19 +121,20 @@ export function ComposerContextMeter({
                   <span>{usage.autoCompactThreshold.toLocaleString(locale)}</span>
                 </div>
               ) : null}
-              <p className="text-muted-foreground">
-                <T>
-                  Separate counts for messages, system prompts, tools, skills and memory are
-                  unavailable.
-                </T>
-              </p>
             </>
           ) : (
             <p className="text-muted-foreground">
               <T>No context usage reported yet.</T>
             </p>
           )}
-          {history.length > 0 ? (
+          {isLoading || isError || history.length === 0 ? (
+            <div className="flex justify-between gap-2 border-t pt-2" role="status">
+              <T>Compaction history</T>
+              <span className="text-muted-foreground">
+                {isError ? gt`Unavailable` : isLoading ? gt`Loading…` : 0}
+              </span>
+            </div>
+          ) : (
             <details className="border-t pt-2">
               <summary className="cursor-pointer">
                 <T>Compaction history</T> · {history.length}
@@ -157,7 +157,7 @@ export function ComposerContextMeter({
                 </div>
               ))}
             </details>
-          ) : null}
+          )}
         </div>
       </PopoverPopup>
     </Popover>

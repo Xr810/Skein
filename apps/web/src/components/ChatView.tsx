@@ -4562,7 +4562,7 @@ export default function ChatView(props: ChatViewProps) {
                                   isServerThread ? (
                                     <ComposerContextMeter
                                       usage={activeContextWindow}
-                                      compactions={serverCompactionRows}
+                                      threadRef={routeThreadDetailRef}
                                     />
                                   ) : null
                                 }

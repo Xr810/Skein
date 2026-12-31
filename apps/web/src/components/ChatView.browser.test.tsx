@@ -84,6 +84,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
 import { openApp } from "../../test/openApp";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, stubGlobal } from "../../test/render";
@@ -1829,7 +1830,7 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
-it("separates composer capacity from provider-specific project turn totals", async () => {
+it("separates composer capacity from project turn totals on the full usage page", async () => {
   await page.viewport(1400, 900);
   const base = coldClaudeThread("main-chat-project-usage");
   base.providerThreads[0] = {
@@ -1889,16 +1890,17 @@ it("separates composer capacity from provider-specific project turn totals", asy
     ],
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(_app.router) };
   await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
   await page.getByRole("button", { name: "Context window", exact: true }).first().click();
   await expect.element(page.getByText("25% used", { exact: true })).toBeVisible();
   await expect.element(page.getByText("750,000", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/Compaction history/)).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Usage", exact: true }).first().click();
   await expect.element(page.getByText("73% left", { exact: true })).toBeVisible();
   await expect.element(page.getByText("420,000 tokens", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Codex", exact: true }).first().click();
-  await expect.element(page.getByText("No recorded turns for this provider.")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Tokens", exact: true })).toBeVisible();
   await userEvent.keyboard("{Escape}");
 });
 

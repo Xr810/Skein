@@ -5504,7 +5504,6 @@
   "82db242f36c41f16": "Context window",
   "7ea263c6ab5847e8": "Cached input",
   "ed93e48592ad660f": "Auto-compaction threshold",
-  "cfdc93d55276a1d0": "Separate counts for messages, system prompts, tools, skills and memory are unavailable.",
   "69d3ac89d194a12f": "No context usage reported yet.",
   "08cbf15d46b7b74a": "Compaction history",
   "4e2581faaf504db5": "Checking relay status",

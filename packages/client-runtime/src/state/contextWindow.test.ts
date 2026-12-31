@@ -7,11 +7,17 @@ import {
   formatClaudeResumeCompactionQuestion,
 } from "@t3tools/shared/claudeCompaction";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import * as Effect from "effect/Effect";
+import { describe, expect, it } from "@effect/vitest";
 
+import {
+  completedCompactions,
+  mergeCompactions,
+  readCompactionPages,
+} from "./compactionHistory.ts";
 import { compactBeforeSendTokens } from "./contextWindow.ts";
 import type { ThreadStructure } from "./models.ts";
-import { v2Projection } from "./orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Projection } from "./orchestrationV2TestFixtures.ts";
 
 const claude = ProviderInstanceId.make("claudeAgent");
 const claudeWork = ProviderInstanceId.make("claude_work");
@@ -198,4 +204,61 @@ describe("compactBeforeSendTokens", () => {
       expected ? 293_611 : null,
     );
   });
+});
+
+describe("compaction history", () => {
+  const row = (ordinal: number) => {
+    const base = v2MessageRow(String(ordinal), ordinal);
+    if (base.item.type !== "user_message") throw new Error("Expected a user message");
+    return { ...base, item: { ...base.item, type: "compaction" as const, driver: null } };
+  };
+
+  it.effect(
+    "walks past pages without compactions and merges overlapping live records newest first",
+    () =>
+      Effect.gen(function* () {
+        const newest = row(4);
+        const active = row(3);
+        const older = yield* readCompactionPages("top", (cursor) =>
+          Effect.succeed({
+            snapshotSequence: 1,
+            items:
+              cursor === "top"
+                ? [v2MessageRow("prompt", 2)]
+                : [
+                    row(1),
+                    { ...active, item: { ...active.item, status: "running" as const } },
+                    newest,
+                  ],
+            nextCursor: cursor === "top" ? "older" : null,
+            hasMoreHistory: cursor === "top",
+          }),
+        );
+        const live = completedCompactions([
+          { ...newest, item: { ...newest.item, afterTokenCount: 42 } },
+        ]);
+        expect(
+          mergeCompactions(older, live).map((item) => [item.ordinal, item.afterTokenCount]),
+        ).toEqual([
+          [4, 42],
+          [1, undefined],
+        ]);
+      }),
+  );
+
+  it.effect("rejects incomplete pagination instead of returning an empty count", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        readCompactionPages("top", (cursor) =>
+          Effect.succeed({
+            snapshotSequence: 1,
+            items: [],
+            nextCursor: cursor,
+            hasMoreHistory: true,
+          }),
+        ),
+      );
+      expect(error.message).toBe("Incomplete compaction history");
+    }),
+  );
 });
