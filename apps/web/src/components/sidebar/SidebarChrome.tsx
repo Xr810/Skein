@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ArrowRightIcon, SettingsIcon, GiftIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+  GiftIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -20,7 +26,6 @@ import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
-import { SidebarUsage } from "./SidebarUsage";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -333,7 +338,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             />
           ) : null}
           {!hiddenEntries.includes("usage") ? (
-            <SidebarUsage onOpenUsage={handleUsageClick} />
+            <SidebarUtilityItem
+              icon={<ChartNoAxesColumnIcon />}
+              label={gt`Usage`}
+              onClick={handleUsageClick}
+            />
           ) : null}
           <SidebarUtilityItem
             icon={

@@ -22,7 +22,7 @@ import { Link } from "@tanstack/react-router";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronDownIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -171,7 +171,6 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  const allExpanded = groups.every(({ key }) => collapsed[key] === false);
   if (!resolved && rows.length === 0 && others.missing.length === 0) return null;
 
   return (
@@ -180,20 +179,10 @@ export function ThreadDetailsUsage({
       title={gt`Usage limits`}
       showHeading={groups.length > 0}
       heading={
-        <button
-          type="button"
-          aria-expanded={allExpanded}
-          className="flex items-center gap-1 rounded-sm hover:text-foreground"
-          onClick={() =>
-            setCollapsed((current) => ({
-              ...collapsedGroups(current),
-              ...Object.fromEntries(groups.map(({ key }) => [key, allExpanded])),
-            }))
-          }
-        >
+        <Link to="/usage" className="flex items-center gap-1 rounded-sm hover:text-foreground">
           {gt`Usage limits`}
-          <ChevronDownIcon aria-hidden className={cn("size-3", !allExpanded && "-rotate-90")} />
-        </button>
+          <ArrowUpRightIcon aria-hidden className="size-3" />
+        </Link>
       }
       data-thread-details-usage-panel
       data-thread-details-compact-rows={

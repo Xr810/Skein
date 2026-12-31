@@ -427,20 +427,9 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     expect(seenDensities.slice(rendersBeforeExpand).every((d) => d === "full")).toBe(true);
     expect(seenDensities.length - rendersBeforeExpand).toBeLessThan(10);
 
-    const usage = screen.getByRole("button", { name: "Usage limits", exact: true });
-    await usage.click();
-    for (const trigger of [
-      grok,
-      codexTrigger,
-      agy,
-      screen.getByRole("button", { name: /Claude Session|^Claude$/ }),
-    ]) {
-      await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
-    }
-    await usage.click();
-    for (const trigger of [grok, codexTrigger, agy]) {
-      await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
-    }
+    await expect
+      .element(screen.getByRole("link", { name: "Usage limits", exact: true }))
+      .toBeVisible();
   } finally {
     registry.dispose();
   }

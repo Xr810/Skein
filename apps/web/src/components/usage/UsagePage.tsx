@@ -91,6 +91,8 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 import { UsageAccessQuestion } from "./UsageAccessDialog";
+import { getAppModalReturnThreadTarget } from "../sidebar/mainAppLocation";
+import { ProjectUsageRanking } from "./ProjectUsageRanking";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -190,6 +192,7 @@ function UsageModelDialogHost({
 }
 
 export function UsagePage() {
+  const target = getAppModalReturnThreadTarget();
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
@@ -594,6 +597,12 @@ export function UsagePage() {
                 onSelectModel={selectUsageModel}
               />
             )}
+            {showingLimits &&
+            target?.kind === "server" &&
+            (selectedEnvironmentIds === null ||
+              selectedEnvironmentIds.has(target.threadRef.environmentId)) ? (
+              <ProjectUsageRanking threadRef={target.threadRef} />
+            ) : null}
           </WorkspacePageContainer>
         </ScrollArea>
       </div>
