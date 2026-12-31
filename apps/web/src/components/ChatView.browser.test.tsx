@@ -16,6 +16,8 @@ import {
   MessageId,
   ProjectId,
   ProviderThreadId,
+  ProviderTurnId,
+  NodeId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -1584,6 +1586,10 @@ it("keeps a delegated reply separate from the parent draft across the overview",
     .getByText("Thread worker", { exact: true });
   await row.click();
   await userEvent.click(editor);
+  await pane.getByRole("button", { name: "Context window", exact: true }).first().click();
+  await expect.element(page.getByText("No context usage reported yet.")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(editor);
   await insertText("Worker reply");
   await pane.getByRole("button", { name: "Back to subagents" }).click();
   await expect.element(page.getByRole("searchbox", { name: "Search discussions" })).toBeVisible();
@@ -1713,6 +1719,61 @@ function coldClaudeThread(threadId = "thread-claude") {
   };
   return { ...thread, providerThreads: [providerThread] };
 }
+
+it("separates composer capacity from provider-specific project turn totals", async () => {
+  await page.viewport(1400, 900);
+  const base = coldClaudeThread("main-chat-project-usage");
+  base.providerThreads[0] = {
+    ...base.providerThreads[0]!,
+    contextUsage: {
+      usedTokens: 250000,
+      maxTokens: 1000000,
+      inputTokens: 220000,
+      cachedInputTokens: 80000,
+      outputTokens: 30000,
+      autoCompactThreshold: 900000,
+    },
+  };
+  const thread = {
+    ...base,
+    title: "Project coordinator",
+    providerTurns: [
+      {
+        id: ProviderTurnId.make("turn-usage"),
+        providerThreadId: base.providerThreads[0]!.id,
+        nodeId: NodeId.make("node-usage"),
+        runAttemptId: null,
+        nativeTurnRef: null,
+        ordinal: 1,
+        status: "completed" as const,
+        startedAt: null,
+        completedAt: null,
+        turnTokenUsage: {
+          usageScope: "main_agent" as const,
+          usageStatus: "complete" as const,
+          hasSubagents: false,
+          inputTokens: 370000,
+          cachedInputTokens: 100000,
+          outputTokens: 50000,
+        },
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread], {
+    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+  await page.getByRole("button", { name: "Context window", exact: true }).first().click();
+  await expect.element(page.getByText("25% used", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("750,000", { exact: true })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: "Usage", exact: true }).first().click();
+  await expect.element(page.getByText("420,000 tokens", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Codex", exact: true }).first().click();
+  await expect.element(page.getByText("No recorded turns for this provider.")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+});
 
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
   const thread = coldClaudeThread();

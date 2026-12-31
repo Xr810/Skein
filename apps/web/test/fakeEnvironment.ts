@@ -254,6 +254,7 @@ export interface FakeThread {
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
+  readonly providerTurns?: OrchestrationV2ThreadProjection["providerTurns"];
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
   readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
@@ -391,7 +392,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     subagents: [],
     providerSessions: [],
     providerThreads: [...(thread.providerThreads ?? [])],
-    providerTurns: [],
+    providerTurns: [...(thread.providerTurns ?? [])],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
     plans: [],

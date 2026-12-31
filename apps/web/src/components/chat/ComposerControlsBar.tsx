@@ -48,6 +48,7 @@ export function ComposerControlsBar(props: {
   selectedModel: string;
   selectedProviderModels: ServerProvider["models"];
   composerModelOptions: ReturnType<typeof useComposerProviderModel>["composerModelOptions"];
+  contextMeter: ChatComposerProps["contextMeter"];
   reportedModelSelection: ChatComposerProps["reportedModelSelection"];
   promptUltrathink: PromptUltrathink;
   onPromptEdit: (edit: (prompt: string) => string) => void;
@@ -266,6 +267,7 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {props.contextMeter}
 
       <>
         {restingBlockDefs.map((def, index) => {
