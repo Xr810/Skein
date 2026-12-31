@@ -1,9 +1,10 @@
+import { useState } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
 import { RightPanelSheet } from "../RightPanelSheet";
-import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
+import { ProjectPanelContext, RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
@@ -49,34 +50,41 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   const previewState = useThreadPreviewState(threadRef);
   const resolvePreviewRuntimeTabId = (tabId: string) =>
     previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
-  if (!sheet) {
-    return (
-      <RightPanelTabs
-        {...tabs}
-        mode="inline"
-        maximized={maximized}
-        inlineSize={inlineSize}
-        previewSessions={previewState.sessions}
-        desktopByTabId={previewState.desktopByTabId}
-        previewRuntimeTabId={resolvePreviewRuntimeTabId}
-      />
-    );
-  }
+  const [view, setView] = useState({ scope: tabs.selectionScope, section: "list" });
+  const panel = (
+    <RightPanelTabs
+      {...tabs}
+      mode={sheet ? "sheet" : "inline"}
+      maximized={!sheet && maximized}
+      inlineSize={inlineSize}
+      layoutControls={sheet ? layoutControls : undefined}
+      previewSessions={previewState.sessions}
+      desktopByTabId={previewState.desktopByTabId}
+      previewRuntimeTabId={resolvePreviewRuntimeTabId}
+    />
+  );
   return (
-    <RightPanelSheet
-      animationDurationMs={sheetAnimationDurationMs}
-      open={tabs.open === true}
-      onClose={onCloseSheet}
+    <ProjectPanelContext
+      value={
+        tabs.projectOverview
+          ? {
+              section: view.scope === tabs.selectionScope ? view.section : "list",
+              setSection: (section) => setView({ scope: tabs.selectionScope, section }),
+            }
+          : null
+      }
     >
-      <RightPanelTabs
-        {...tabs}
-        mode="sheet"
-        inlineSize={inlineSize}
-        layoutControls={layoutControls}
-        previewSessions={previewState.sessions}
-        desktopByTabId={previewState.desktopByTabId}
-        previewRuntimeTabId={resolvePreviewRuntimeTabId}
-      />
-    </RightPanelSheet>
+      {sheet ? (
+        <RightPanelSheet
+          animationDurationMs={sheetAnimationDurationMs}
+          open={tabs.open === true}
+          onClose={onCloseSheet}
+        >
+          {panel}
+        </RightPanelSheet>
+      ) : (
+        panel
+      )}
+    </ProjectPanelContext>
   );
 }

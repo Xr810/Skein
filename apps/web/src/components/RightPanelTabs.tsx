@@ -66,6 +66,7 @@ import {
   type Ref,
   type RefObject,
   createContext,
+  use,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -1236,7 +1237,11 @@ function RightPanelTab(
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
               <span
-                className={cn("truncate", isPreviewFileSurface(surface) && "italic")}
+                className={cn(
+                  "truncate",
+                  isPreviewFileSurface(surface) && "italic",
+                  surface.kind === "subagents" && "@max-[191px]/project-tabs:max-w-12",
+                )}
                 dir={
                   sideChatTitle === null && surface.kind !== "device"
                     ? "auto"
@@ -1311,13 +1316,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const discussionTab = props.projectOverview
     ? props.surfaces.find((tab) => tab.kind === "subagents")
     : undefined;
-  const [projectView, setProjectView] = useState({ scope: props.selectionScope, section: "list" });
-  const section = projectView.scope === props.selectionScope ? projectView.section : "list";
-  const setSection = (next: string) =>
-    setProjectView({ scope: props.selectionScope, section: next });
+  const projectPanel = use(ProjectPanelContext);
+  const section = projectPanel?.section;
   const openSection = (next: string) => {
     if (!discussionTab) return;
-    setSection(next);
+    projectPanel?.setSection(next);
     props.onActivate(discussionTab);
   };
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
@@ -1671,7 +1674,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         return;
       }
       setSelection(null);
-      if (surface.kind === "subagents" && props.projectOverview) setSection("list");
+      if (surface.kind === "subagents" && props.projectOverview) projectPanel?.setSection("list");
       props.onActivate(surface);
     },
   );
@@ -1785,7 +1788,13 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         )}
         data-right-panel-tabbar
       >
-        <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">
+        <div
+          ref={attachTabStrip}
+          className={cn(
+            "flex h-full min-w-0 flex-1 items-center gap-1",
+            discussionTab && "@container/project-tabs",
+          )}
+        >
           <ScrollArea
             radius="none"
             hideScrollbars
@@ -1871,11 +1880,14 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       ? "secondary"
                       : "ghost-muted"
                   }
+                  title={messages(msg("Context"))}
                   aria-pressed={focusedSurface === discussionTab && section === "memory"}
                   onClick={() => openSection("memory")}
                 >
                   <BookOpen aria-hidden />
-                  {messages(msg("Context"))}
+                  <span className="@max-[254px]/project-tabs:sr-only">
+                    {messages(msg("Context"))}
+                  </span>
                 </Button>
               ) : null}
               {discussionTab ? (
@@ -2078,9 +2090,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />
         ) : (
-          <ProjectPanelContext value={props.projectOverview ? { section, setSection } : null}>
-            {props.children}
-          </ProjectPanelContext>
+          props.children
         )}
       </div>
     </PreviewPanelShell>

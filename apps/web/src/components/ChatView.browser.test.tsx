@@ -1573,6 +1573,15 @@ it("pins project files and previews results alongside their source discussion", 
   await page.getByRole("button", { name: "Discussions", exact: true }).first().click();
 
   await page.getByRole("button", { name: "Context", exact: true }).click();
+  await page.viewport(820, 760);
+  await expect.element(page.getByRole("dialog", { name: "Workspace panel" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Pin report.md", exact: true }))
+    .toBeVisible();
+  await page.viewport(1400, 900);
+  await expect
+    .element(page.getByRole("dialog", { name: "Workspace panel" }))
+    .not.toBeInTheDocument();
   await page.getByRole("button", { name: "Pin report.md", exact: true }).click();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
   await page.getByRole("button", { name: "Context", exact: true }).click();
