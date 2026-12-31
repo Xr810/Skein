@@ -33,7 +33,6 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   deriveThreadSubagentsOverview,
-  projectTaskDetail,
   discussionFiles,
   projectDiscussionGroups,
   discussionSections,
@@ -290,8 +289,6 @@ function SubagentRowLayout(props: {
   readonly titleBadge?: ReactNode;
   readonly trailing?: ReactNode;
   readonly meta?: ReactNode;
-  readonly detail?: string | null;
-  readonly failed?: boolean;
   readonly updatedAt?: string | null;
   readonly tooltip?: ReactNode;
   readonly triggerProps?: Record<string, unknown> | null;
@@ -337,17 +334,6 @@ function SubagentRowLayout(props: {
                 <RelativeTime timestamp={props.updatedAt} />
               </span>
             ) : null}
-          </span>
-        ) : null}
-        {props.detail ? (
-          <span
-            dir="auto"
-            className={cn(
-              "mt-0.5 line-clamp-2 wrap-anywhere text-xs text-muted-foreground",
-              props.failed && "text-destructive",
-            )}
-          >
-            {props.detail}
           </span>
         ) : null}
       </span>
@@ -443,9 +429,9 @@ function RemoteSubagentRow(props: {
   const provider = ctx.providersByEnvironment
     .get(remoteChild.environmentId)
     ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
-  const preview = formatCompactPreview(
-    ctx.isOverview ? projectTaskDetail(row) : subagentDetailPreview(subagent),
-  );
+  const preview = formatCompactPreview(ctx.isOverview ? null : subagentDetailPreview(subagent));
+  const model = subagent.model ?? subagent.modelSelection?.model;
+  const readOnly = opener?.mode === "linked";
 
   return (
     <div role="listitem">
@@ -476,13 +462,11 @@ function RemoteSubagentRow(props: {
             timing={toSubagentElapsedInput(row)}
           />
         }
-        detail={ctx.isOverview ? preview : null}
-        failed={row.status === "failed"}
         meta={
-          ctx.isOverview ? (
+          ctx.isOverview && (model || readOnly) ? (
             <>
-              <span className="truncate">{subagent.model ?? subagent.modelSelection?.model}</span>
-              {opener?.mode === "linked" ? (
+              {model ? <span className="truncate">{model}</span> : null}
+              {readOnly ? (
                 <span>
                   <T>Read-only</T>
                 </span>
@@ -596,7 +580,7 @@ function SubagentRowItem(props: {
   const WorkspaceIcon = childShell?.branch ? GitBranchIcon : FolderIcon;
   const preview = formatCompactPreview(
     ctx.isOverview
-      ? projectTaskDetail(row)
+      ? null
       : ((subagent ? subagentDetailPreview(subagent) : null) ??
           (childShell?.latestVisibleMessage?.role === "assistant"
             ? childShell.latestVisibleMessage.text
@@ -767,8 +751,6 @@ function SubagentRowItem(props: {
             timing={timing}
           />
         }
-        detail={ctx.isOverview ? preview : null}
-        failed={failed}
         meta={
           modelLabel || workspace || preview || readOnly ? (
             <>
@@ -791,7 +773,7 @@ function SubagentRowItem(props: {
                   <MiddleTruncate value={workspace} showTitle={ctx.isOverview} />
                 </span>
               ) : null}
-              {!ctx.isOverview && preview ? (
+              {preview ? (
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate",

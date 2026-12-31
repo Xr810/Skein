@@ -40,6 +40,12 @@ const readServerDocumentVisible = () => true;
 const toneOf = (level: HostPressureLevel | undefined): UsageTone =>
   level === "severe" ? "error" : level === "elevated" ? "warning" : null;
 
+function loadTone(utilization: number | null, pressure: HostPressureLevel | undefined): UsageTone {
+  if (pressure === "severe" || (utilization !== null && utilization >= 0.9)) return "error";
+  if (pressure === "elevated" || (utilization !== null && utilization >= 0.8)) return "warning";
+  return null;
+}
+
 function DiskTooltip({
   storage,
   diskPressure,
@@ -149,7 +155,7 @@ function DiskTooltip({
   );
 }
 
-/** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
+/** CPU, memory and disk on the machine the thread runs on. */
 export function ThreadDetailsMachineLoad({
   environmentId,
   manual = false,
@@ -199,7 +205,9 @@ export function ThreadDetailsMachineLoad({
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const storage = summarizeHostStorage(snapshot);
-  const cpuTone = toneOf(pressure?.cpu);
+  const cpuPercent = snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization);
+  const memoryUtilization =
+    snapshot.totalMemoryBytes > 0 ? usedMemory / snapshot.totalMemoryBytes : null;
   const ioTone = toneOf(pressure?.io);
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
@@ -212,17 +220,14 @@ export function ThreadDetailsMachineLoad({
       <div className="grid grid-cols-[auto_minmax(1.5rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
           label={gt({ context: "machine load row label" })`CPU`}
-          fill={snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization)}
-          tone={cpuTone}
+          fill={cpuPercent}
+          tone={loadTone(snapshot.cpuUtilization, pressure?.cpu)}
+          palette="load"
           muted
-          value={
-            snapshot.cpuUtilization === null
-              ? gt`Unavailable`
-              : `${percentOf(snapshot.cpuUtilization)}%`
-          }
+          value={cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`}
           tooltip={
             <span className="text-foreground">
-              {cpuTone === null
+              {toneOf(pressure?.cpu) === null
                 ? gt`${plural(
                     { count: snapshot.cpuCount },
                     {
@@ -236,10 +241,9 @@ export function ThreadDetailsMachineLoad({
         />
         <UsageRow
           label={gt({ context: "machine load row label" })`Memory`}
-          fill={
-            snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null
-          }
-          tone={toneOf(pressure?.memory)}
+          fill={memoryUtilization === null ? null : percentOf(memoryUtilization)}
+          tone={loadTone(memoryUtilization, pressure?.memory)}
+          palette="load"
           muted
           value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
           tooltip={

@@ -577,6 +577,17 @@ function LimitRow({
   );
 }
 
+const rowColors = {
+  default: {
+    error: { bar: "bg-error", value: "text-error-foreground" },
+    warning: { bar: "bg-warning", value: "text-warning-foreground" },
+  },
+  load: {
+    error: { bar: "bg-red-500", value: "text-red-700 dark:text-red-400" },
+    warning: { bar: "bg-orange-500", value: "text-orange-700 dark:text-orange-400" },
+  },
+};
+
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
 export function UsageRow({
   label,
@@ -586,6 +597,7 @@ export function UsageRow({
   ariaValue = value,
   description = [],
   tooltip,
+  palette = "default",
   muted = false,
   opensUsage = false,
 }: {
@@ -598,10 +610,12 @@ export function UsageRow({
   /** Tooltip details a screen reader reads after the value, as part of the row's name. */
   readonly description?: readonly string[];
   readonly tooltip: ReactNode;
+  readonly palette?: keyof typeof rowColors;
   readonly muted?: boolean;
   readonly opensUsage?: boolean;
 }) {
   const gt = useGT();
+  const colors = tone === null ? null : rowColors[palette][tone];
   // A description is only read on focus, so NVDA browse mode would skip these details.
   const rowProps = {
     "aria-label": [gt`${{ label }}: ${{ value: ariaValue }}`, ...description].join(". "),
@@ -634,13 +648,7 @@ export function UsageRow({
                 className={cn(
                   "absolute inset-y-0 left-0 rounded-full",
                   "forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : muted
-                        ? "bg-muted-foreground"
-                        : "bg-foreground/80",
+                  colors?.bar ?? (muted ? "bg-muted-foreground" : "bg-foreground/80"),
                 )}
                 style={{ width: `max(${fill}%, 6px)` }}
               />
@@ -652,13 +660,7 @@ export function UsageRow({
             // Text-only rows span the bar column so they never widen the shared value column.
             "text-end font-medium whitespace-nowrap tabular-nums",
             fill === null && "col-span-2",
-            tone === "error"
-              ? "text-error-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : fill === null
-                  ? "text-muted-foreground"
-                  : "text-foreground/80",
+            colors?.value ?? (fill === null ? "text-muted-foreground" : "text-foreground/80"),
           )}
         >
           {value}
