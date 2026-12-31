@@ -50,8 +50,7 @@ export function ProjectHome({
   renderTask,
   title,
   threadRef,
-  open,
-}: { title: string; threadRef: ScopedThreadRef; open: (section: string) => void } & TaskProps) {
+}: { title: string; threadRef: ScopedThreadRef } & TaskProps) {
   const gt = useGT();
   const [plan] = useLocalStorage(
     "skein:project-plan:v1:" + scopedThreadKey(threadRef),
@@ -82,18 +81,8 @@ export function ProjectHome({
           <T>Task plan</T>
         </h3>
         <p className="line-clamp-4 whitespace-pre-wrap text-muted-foreground">
-          {plan.task.trim() || gt`Describe a goal and choose who should work on it.`}
+          {plan.task.trim() || gt`No Plan`}
         </p>
-        <div className="flex flex-wrap gap-1">
-          <Button size="sm" onClick={() => open("plan")}>
-            {plan.task.trim() ? gt`Edit plan` : gt`Create plan`}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => open("tasks")}
-          >{gt`Task board`}</Button>
-        </div>
       </section>
       {recent.length > 0 ? (
         <section>
@@ -114,7 +103,7 @@ export function ProjectBoard({ rows, renderTask }: TaskProps) {
   if (!rows.length)
     return (
       <p className="py-6 text-center text-sm text-muted-foreground">
-        <T>No subagents yet</T>
+        <T>No matching discussions</T>
       </p>
     );
   return (

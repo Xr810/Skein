@@ -12,7 +12,7 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectTrigger, SelectPopup, SelectItem } from "../ui/select";
-import { ProjectPlan } from "./ProjectPlan";
+import { initialProjectPlan, ProjectPlanDraft } from "@t3tools/client-runtime/project-plan";
 
 const difficultySchema = Schema.Literals(["easy", "normal", "hard"]);
 const benchmarkSchema = Schema.Array(
@@ -75,15 +75,7 @@ function Picker({
   );
 }
 
-export function ProjectPlanning({
-  threadRef,
-  runningWorkers,
-  preferencesOnly,
-}: {
-  threadRef: ScopedThreadRef;
-  runningWorkers?: number;
-  preferencesOnly?: boolean;
-}) {
+export function ProjectPlanning({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const prefix = "skein:models:v1:" + scopedThreadKey(threadRef);
   const models = useProjectModels(threadRef);
@@ -112,14 +104,6 @@ export function ProjectPlanning({
   });
   const choice =
     strategy === "roles" ? null : strategy === "manual" && !manual ? null : result.choice;
-  const hint =
-    strategy === "roles"
-      ? undefined
-      : choice
-        ? "执行者使用 " +
-          JSON.stringify({ providerInstanceId: choice.instanceId, model: choice.model }) +
-          "。不可用时先询问，不要更换协调者。"
-        : null;
   const target = models.find((m) => m.key === inspect) ?? choice ?? models[0];
   const reasons = {
     manual: gt`Manual selection`,
@@ -137,12 +121,8 @@ export function ProjectPlanning({
   const stats = summarizeProjectFeedback(past);
   const usage = target?.usage;
   return (
-    <ProjectPlan
-      runningWorkers={runningWorkers}
-      threadRef={threadRef}
-      modelHint={hint}
-      preferencesOnly={preferencesOnly}
-    >
+    <div className="space-y-3">
+      <ProjectRoles threadRef={threadRef} />
       <div className="space-y-2 rounded-lg border border-border/70 p-2.5 text-xs">
         <Picker
           label={gt`Worker model`}
@@ -421,6 +401,41 @@ export function ProjectPlanning({
           </>
         )}
       </div>
-    </ProjectPlan>
+    </div>
+  );
+}
+
+function useProjectPlan(threadRef: ScopedThreadRef) {
+  return useLocalStorage(
+    `skein:project-plan:v1:${scopedThreadKey(threadRef)}`,
+    initialProjectPlan,
+    ProjectPlanDraft,
+  );
+}
+
+function ProjectRoles({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const [plan, setPlan] = useProjectPlan(threadRef);
+  function update(patch: Pick<typeof plan, "design"> | Pick<typeof plan, "engineering">) {
+    setPlan((current) => ({ ...current, ...patch }));
+  }
+  return (
+    <div className="mt-2 grid gap-2">
+      <label className="grid gap-1">
+        <T>Design and review</T>
+        <Input
+          size="compact"
+          value={plan.design}
+          onChange={(event) => update({ design: event.currentTarget.value })}
+        />
+      </label>
+      <label className="grid gap-1">
+        <T>Engineering and testing</T>
+        <Input
+          size="compact"
+          value={plan.engineering}
+          onChange={(event) => update({ engineering: event.currentTarget.value })}
+        />
+      </label>
+    </div>
   );
 }

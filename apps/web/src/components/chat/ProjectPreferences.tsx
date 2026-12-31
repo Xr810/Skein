@@ -21,10 +21,7 @@ export function ProjectPreferences({ threadRef }: { threadRef: ScopedThreadRef }
       {open ? (
         <div className="mt-3 space-y-3">
           <ProjectModelDefault threadRef={threadRef} />
-          <p className="text-muted-foreground">
-            <T>Role and model preferences apply to task plan drafts on this device.</T>
-          </p>
-          <ProjectPlanning threadRef={threadRef} preferencesOnly />
+          <ProjectPlanning threadRef={threadRef} />
         </div>
       ) : null}
     </details>

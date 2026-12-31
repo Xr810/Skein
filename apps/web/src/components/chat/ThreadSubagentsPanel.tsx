@@ -6,7 +6,6 @@ import { Menu, MenuTrigger, MenuItem, MenuPopup } from "../ui/menu";
 import { useUiStateStore } from "~/uiStateStore";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { ProjectPlanning } from "./ProjectPlanning";
 import { ProjectMemory } from "./ProjectMemory";
 import { ProjectHome, ProjectBoard } from "./ProjectDashboard";
 import { textDirection } from "~/textDirection";
@@ -55,7 +54,6 @@ import * as DateTime from "effect/DateTime";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowUpRightIcon,
-  MessagesSquareIcon,
   SearchIcon,
   ListFilterIcon,
   BotIcon,
@@ -124,8 +122,6 @@ const HOVER_HIDE_CLASS =
   "transition-opacity group-hover/subagent-row:opacity-0 group-has-[[data-subagent-action]:focus-visible]/subagent-row:opacity-0 pointer-coarse:opacity-0";
 const TRIGGER_CLASS =
   "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
-
-type SectionHeader = { key: string; section: DiscussionSection; count: number };
 
 function UnreadDot({ threadRef }: { threadRef: ScopedThreadRef }) {
   const shell = useQuietThreadShell(threadRef);
@@ -944,9 +940,6 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const setSection = projectPanel?.setSection;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DiscussionSection | "all">("all");
-  const [collapsed, setCollapsed] = useState<ReadonlySet<DiscussionSection>>(
-    () => new Set(["settled"]),
-  );
   const labels = {
     attention: gt`Needs attention`,
     running: gt`In progress`,
@@ -1042,23 +1035,16 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const currentProject =
     currentThread?.projectId !== undefined ? projectsById.get(currentThread.projectId) : undefined;
   const cwd = currentThread?.worktreePath ?? currentProject?.workspaceRoot;
-  const list: (SectionHeader | ThreadSubagentOverviewRow)[] = [];
-  if (isOverview && section === "list") {
-    for (const group of projectDiscussionGroups(overview.rows, query, filter)) {
-      list.push({
-        key: "section:" + group.section,
-        section: group.section,
-        count: group.rows.length,
-      });
-      if (!collapsed.has(group.section)) list.push(...group.rows);
-    }
-  }
+  const boardRows =
+    isOverview && section === "tasks" && (query || filter !== "all")
+      ? projectDiscussionGroups(overview.rows, query, filter).flatMap((group) => group.rows)
+      : overview.rows;
   const [expandedFiles, setExpandedFiles] = useState(false);
   const [fileSearch, setFileSearch] = useState("");
   const [fileSource, setFileSource] = useState<ThreadId | null>(null);
   const allFiles: ProjectArtifact[] = [];
   const sources = new Map<ThreadId, string>();
-  if (isOverview && section === "list" && cwd && currentThread) {
+  if (isOverview && section === "tasks" && cwd && currentThread) {
     for (const row of overview.rows) {
       if (!row.childThreadId || row.childShell?.projectId !== currentThread.projectId) continue;
       const title = row.childShell.title;
@@ -1075,7 +1061,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           (f.path + " " + f.title).toLowerCase().includes(fileSearch.trim().toLowerCase()),
       )
     : allFiles;
-  const fileButton = (file: ProjectArtifact, compact: boolean, items: ProjectArtifact[]) => (
+  const fileButton = (file: ProjectArtifact, items: ProjectArtifact[]) => (
     <button
       key={JSON.stringify([file.source, file.path])}
       type="button"
@@ -1083,15 +1069,12 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       onClick={() => openProjectArtifact(threadRef, items, items.indexOf(file))}
       className={cn(
         "flex min-w-0 shrink-0 gap-2 rounded-lg border border-border/70 bg-background p-2 text-xs hover:bg-accent",
-        compact ? "max-w-full items-center" : "w-32 flex-col items-start shadow-xs",
+        "w-32 flex-col items-start shadow-xs",
       )}
     >
-      <FileTextIcon
-        aria-hidden
-        className={compact ? "size-3.5" : "my-2 size-6 text-muted-foreground"}
-      />
+      <FileTextIcon aria-hidden className="my-2 size-6 text-muted-foreground" />
       <MiddleTruncate value={file.path} showTitle />
-      {!compact && expandedFiles ? (
+      {expandedFiles ? (
         <span className="w-full truncate text-start text-muted-foreground">{file.title}</span>
       ) : null}
     </button>
@@ -1147,66 +1130,69 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             expandedFiles ? "max-h-72 flex-wrap overflow-auto" : "overflow-x-auto",
           )}
         >
-          {(expandedFiles ? files : files.slice(0, 6)).map((file) =>
-            fileButton(file, false, files),
-          )}
+          {(expandedFiles ? files : files.slice(0, 6)).map((file) => fileButton(file, files))}
           {files.length === 0 ? (
             <p className="text-xs text-muted-foreground">{gt`No files found.`}</p>
           ) : null}
         </div>
       </div>
     ) : null;
-  const summary = !isOverview ? null : section === "list" ? (
-    <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-3 py-2">
-      <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/70 px-2.5 py-1 text-muted-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring">
-        <SearchIcon aria-hidden className="size-3.5 shrink-0" />
-        <Input
-          unstyled
-          type="search"
-          size="compact"
-          className="min-w-0 flex-1"
-          aria-label={gt`Search discussions`}
-          placeholder={gt`Search discussions`}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setCollapsed(new Set());
-          }}
-        />
-      </label>
-      <Menu>
-        <MenuTrigger
-          render={<Button variant="ghost-muted" size="xs" aria-label={gt`Filter discussions`} />}
-        >
-          <ListFilterIcon aria-hidden />
-          {filter === "all" ? null : labels[filter]}
-        </MenuTrigger>
-        <MenuPopup align="end">
-          {(["all", ...discussionSections] as const).map((key) => (
-            <MenuItem
-              key={key}
-              onClick={() => {
-                setFilter(key);
-                setCollapsed(new Set());
-              }}
-            >
-              {labels[key]}
-            </MenuItem>
-          ))}
-        </MenuPopup>
-      </Menu>
-    </div>
-  ) : section === "memory" ? null : (
-    <div className="flex items-center border-b border-border/60 px-2 py-1.5">
-      <Button size="xs" variant="ghost-muted" onClick={() => setSection?.("list")}>
-        <ChevronDownIcon className="rotate-90" aria-hidden />
-        {gt({ context: "view switch: show items as a list" })`List`}
-      </Button>
-      <span className="ml-2 text-xs text-muted-foreground">
-        {section === "plan" ? gt`Plan` : section === "tasks" ? gt`Board` : gt`Overview`}
-      </span>
-    </div>
-  );
+  const summary =
+    !isOverview || section === "memory" ? null : (
+      <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-2 py-1.5">
+        {(["tasks", "home"] as const).map((view) => (
+          <Button
+            key={view}
+            size="xs"
+            variant={section === view ? "secondary" : "ghost-muted"}
+            aria-pressed={section === view}
+            onClick={() => setSection?.(view)}
+          >
+            {view === "tasks" ? gt`Task Board` : gt`Overview`}
+          </Button>
+        ))}
+      </div>
+    );
+  const search =
+    isOverview && section === "tasks" && overview.rows.length > 0 ? (
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-3 py-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/70 px-2.5 py-1 text-muted-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring">
+          <SearchIcon aria-hidden className="size-3.5 shrink-0" />
+          <Input
+            unstyled
+            type="search"
+            size="compact"
+            className="min-w-0 flex-1"
+            aria-label={gt`Search discussions`}
+            placeholder={gt`Search discussions`}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+          />
+        </label>
+        <Menu>
+          <MenuTrigger
+            render={<Button variant="ghost-muted" size="xs" aria-label={gt`Filter discussions`} />}
+          >
+            <ListFilterIcon aria-hidden />
+            {filter === "all" ? null : labels[filter]}
+          </MenuTrigger>
+          <MenuPopup align="end">
+            {(["all", ...discussionSections] as const).map((key) => (
+              <MenuItem
+                key={key}
+                onClick={() => {
+                  setFilter(key);
+                }}
+              >
+                {labels[key]}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      </div>
+    ) : null;
   const sync =
     isOverview && (!connected || familyReadState === "pending") ? (
       <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
@@ -1222,20 +1208,12 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       {...tasks}
       threadRef={threadRef}
       title={currentProject?.title ?? currentThread?.title ?? ""}
-      open={(next) => setSection?.(next)}
     />
   ) : section === "tasks" ? (
-    <ProjectBoard {...tasks} />
-  ) : section === "plan" ? (
-    <ProjectPlanning
-      threadRef={threadRef}
-      runningWorkers={Math.max(
-        currentShell?.runningSubagentCount ?? 0,
-        overview.rows.filter(
-          ({ status }) => status === "running" || status === "pending" || status === "waiting",
-        ).length,
-      )}
-    />
+    <>
+      <ProjectBoard rows={boardRows} renderTask={tasks.renderTask} />
+      {artifacts}
+    </>
   ) : section === "memory" ? (
     cwd ? (
       <ProjectMemory browse key={cwd} cwd={cwd} threadRef={threadRef} {...tasks} />
@@ -1253,7 +1231,6 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     return (
       <div className="flex h-full flex-col">
         {summary}
-        {artifacts}
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
           {sync ??
             (loadingEmpty ? (
@@ -1265,30 +1242,18 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               </>
             ) : (
               <>
-                {isOverview ? (
-                  <MessagesSquareIcon aria-hidden className="size-7 text-muted-foreground/60" />
-                ) : (
+                {!isOverview ? (
                   <BotIcon aria-hidden className="size-6 text-muted-foreground/60" />
-                )}
-                <p className="text-sm font-medium">
+                ) : null}
+                <p className="text-sm text-muted-foreground">
                   {familyReadState === "failed" ? (
                     <T>Could not load subagents</T>
                   ) : isOverview ? (
-                    gt`No discussions yet`
+                    gt`No Plan`
                   ) : (
                     <T>No subagents yet</T>
                   )}
                 </p>
-                {isOverview && familyReadState !== "failed" ? (
-                  <>
-                    <p className="max-w-60 text-xs leading-relaxed text-muted-foreground">{gt`Ask the main chat to delegate a task, or start with a plan.`}</p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setSection?.("plan")}
-                    >{gt`Create plan`}</Button>
-                  </>
-                ) : null}
                 {familyReadState === "failed" ? (
                   <Button
                     size="xs"
@@ -1354,6 +1319,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       >
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
           {summary}
+          {search}
           {sync}
           {tools ? (
             <div
@@ -1376,53 +1342,14 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
                   }
                   className="flex flex-col p-1.5"
                 >
-                  {artifacts}
-                  {/* A long-running thread keeps every agent it ever started; only the rows in view
-                are mounted. */}
-                  {isOverview && !list.length ? (
-                    <p className="p-6 text-center text-xs text-muted-foreground">{gt`No matching discussions`}</p>
-                  ) : null}
-                  <LegendList<ThreadSubagentOverviewRow | SectionHeader>
+                  <LegendList<ThreadSubagentOverviewRow>
                     role="list"
-                    aria-label={isOverview ? gt`Discussions` : gt`Subagents`}
+                    aria-label={gt`Subagents`}
                     scrollElement={scrollElement}
-                    data={isOverview ? list : overview.rows}
+                    data={overview.rows}
                     keyExtractor={(row) => row.key}
-                    renderItem={({ item }) =>
-                      "section" in item ? (
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-1.5 px-2 pt-4 pb-2 text-xs text-muted-foreground hover:text-foreground"
-                          aria-expanded={!collapsed.has(item.section)}
-                          onClick={() =>
-                            setCollapsed((previous) => {
-                              const next = new Set(previous);
-                              if (next.has(item.section)) next.delete(item.section);
-                              else next.add(item.section);
-                              return next;
-                            })
-                          }
-                        >
-                          {labels[item.section]} · {item.count}
-                          <ChevronDownIcon
-                            aria-hidden
-                            className={cn("size-3", collapsed.has(item.section) && "-rotate-90")}
-                          />
-                        </button>
-                      ) : (
-                        <>
-                          <SubagentRowItem row={item} />
-                          {isOverview ? (
-                            <div className="flex flex-wrap gap-1 pl-9 empty:hidden">
-                              {allFiles
-                                .filter((file) => file.source === item.childThreadId)
-                                .map((file) => fileButton(file, true, allFiles))}
-                            </div>
-                          ) : null}
-                        </>
-                      )
-                    }
-                    estimatedItemSize={isOverview ? 64 : 48}
+                    renderItem={({ item }) => <SubagentRowItem row={item} />}
+                    estimatedItemSize={48}
                     drawDistance={480}
                   />
                   {familyReadState === "failed" ? (
