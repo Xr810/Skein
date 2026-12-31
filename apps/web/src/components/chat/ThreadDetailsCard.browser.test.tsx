@@ -24,7 +24,7 @@ import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { ThreadDetailsContext, ThreadDetailsUsage } from "./ThreadDetailsUsage";
+import { ThreadDetailsUsage } from "./ThreadDetailsUsage";
 
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -287,7 +287,6 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
                         "branch",
                         "repositories",
                         "servers",
-                        "context",
                         "usage",
                       ]}
                       blocks={{
@@ -356,19 +355,6 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
                         automations: null,
                         relationships: null,
                         tasks: null,
-                        context: (
-                          <ThreadDetailsContext
-                            usage={{
-                              usedTokens: 48_200,
-                              maxTokens: 200_000,
-                              remainingTokens: 151_800,
-                              usedPercentage: 24.1,
-                              remainingPercentage: 75.9,
-                              autoCompactThreshold: 160_000,
-                              updatedAt: CHECKED_AT,
-                            }}
-                          />
-                        ),
                         usage: (
                           <ThreadDetailsUsage
                             environmentId={envId}
@@ -399,7 +385,6 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     await expect.element(screen.getByText("Server")).toBeVisible();
     await expect.element(screen.getByText("Local workspace")).toBeVisible();
     await expect.element(screen.getByText("localhost:3000")).toBeVisible();
-    await expect.element(screen.getByText("Context")).toBeVisible();
     await expect.element(screen.getByText("Codex", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Grok Build", { exact: true })).toBeVisible();

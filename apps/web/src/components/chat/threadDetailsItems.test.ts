@@ -12,25 +12,24 @@ describe("thread details items", () => {
   it.each([
     {
       legacy: true,
-      items: { usage: false },
+      items: { usage: false, context: true },
       usage: false,
-      context: true,
       repositories: true,
     },
     {
       legacy: false,
       items: { usage: true, retired: false, gitActions: false },
       usage: true,
-      context: false,
       repositories: false,
     },
-  ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
-    const visibility = resolveThreadDetailsVisibility({
+  ])("ignores retired context settings and respects other overrides: %o", (row) => {
+    const settings = {
       threadDetailsItems: row.items,
       threadDetailsUsageEnabled: row.legacy,
-    });
+    };
+    const visibility = resolveThreadDetailsVisibility(settings);
     expect(visibility.usage).toBe(row.usage);
-    expect(visibility.context).toBe(row.context);
+    expect(visibility).not.toHaveProperty("context");
     expect(visibility.machineLoad).toBe(true);
     expect(visibility.servers).toBe(true);
     expect(visibility.gitActions).toBe(false);
@@ -42,7 +41,7 @@ describe("thread details items", () => {
   it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
     "keeps Repositories where it was when Git actions changes: %o",
     (items) => {
-      const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
+      const settings = { threadDetailsItems: items };
       const before = resolveThreadDetailsVisibility(settings);
       const gitActions = THREAD_DETAILS_ITEMS.find((item) => item.id === "gitActions")!;
       const after = resolveThreadDetailsVisibility({
@@ -57,14 +56,13 @@ describe("thread details items", () => {
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {
     expect(
       resolveThreadDetailsOrder({
-        threadDetailsOrder: ["relationships", "retired", "environment", "branch", "relationships"],
+        threadDetailsOrder: ["relationships", "context", "environment", "branch", "relationships"],
       }),
     ).toEqual([
       "relationships",
       "tasks",
       "usage",
       "machineLoad",
-      "context",
       "environment",
       "workspace",
       "openIn",
