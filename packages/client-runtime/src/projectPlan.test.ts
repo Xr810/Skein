@@ -41,3 +41,9 @@ it("never silently starts a replacement when a selected child or model becomes u
   expect(prompt).toContain("selected model");
   expect(prompt).not.toContain("delegate_task");
 });
+
+it("allows planning at capacity but holds execution drafts until a worker finishes", () => {
+  expect(projectPlanPrompt(plan, "plan", [child], undefined, 3)).toBeTruthy();
+  expect(projectPlanPrompt(plan, "confirm", [child], undefined, 3)).toBeNull();
+  expect(projectPlanPrompt(plan, "confirm", [child], undefined, 2)).toBeTruthy();
+});

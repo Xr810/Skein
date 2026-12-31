@@ -34,11 +34,14 @@ export function reusableProjectChildren(
   );
 }
 
+export const projectWorkerLimit = 3;
+
 export function projectPlanPrompt(
   draft: typeof ProjectPlanDraft.Type,
   intent: "plan" | "confirm",
   children: readonly Pick<OrchestrationV2ThreadShell, "id">[],
   modelHint?: string | null,
+  runningWorkers = 0,
 ) {
   const task = draft.task.trim();
   if (!task) return null;
@@ -60,6 +63,7 @@ export function projectPlanPrompt(
   }
 
   if (
+    runningWorkers >= projectWorkerLimit ||
     modelHint === null ||
     (draft.childId && !children.some((child) => child.id === draft.childId))
   ) {

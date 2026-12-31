@@ -3,6 +3,7 @@ import {
   initialProjectPlan,
   ProjectPlanDraft,
   projectPlanPrompt,
+  projectWorkerLimit,
   reusableProjectChildren,
 } from "@t3tools/client-runtime/project-plan";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -20,6 +21,7 @@ import { Textarea } from "../ui/textarea";
 type PlanProps = {
   threadRef: ScopedThreadRef;
   children?: ReactNode;
+  runningWorkers?: number | undefined;
   modelHint?: string | null | undefined;
 };
 
@@ -37,7 +39,7 @@ export function ProjectPlan({
   );
 }
 
-function TaskPlanEditor({ threadRef, children, modelHint }: PlanProps) {
+function TaskPlanEditor({ threadRef, children, modelHint, runningWorkers = 0 }: PlanProps) {
   const gt = useGT();
   const [plan, setPlan] = useProjectPlan(threadRef);
   const shells = useThreadRelationshipShells(threadRef);
@@ -58,7 +60,7 @@ function TaskPlanEditor({ threadRef, children, modelHint }: PlanProps) {
     const store = useComposerDraftStore.getState();
     const current = store.getComposerDraft(threadRef);
     if (current?.prompt || composerDraftHasUserContent(current)) return;
-    const prompt = projectPlanPrompt(plan, intent, candidates, modelHint);
+    const prompt = projectPlanPrompt(plan, intent, candidates, modelHint, runningWorkers);
     if (prompt) store.setPrompt(threadRef, prompt);
   }
 
@@ -116,13 +118,26 @@ function TaskPlanEditor({ threadRef, children, modelHint }: PlanProps) {
           </Select>
         )}
         {children}
+        <div className="space-y-1 text-muted-foreground">
+          <p>
+            {gt`Active tasks`} · {runningWorkers} / {projectWorkerLimit}
+          </p>
+          {runningWorkers >= projectWorkerLimit ? (
+            <p
+              role="status"
+              className="text-foreground"
+            >{gt`Wait for a worker to finish before starting another.`}</p>
+          ) : null}
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button size="xs" variant="outline" disabled={disabled} onClick={() => prepare("plan")}>
             <T>Draft plan request</T>
           </Button>
           <Button
             size="xs"
-            disabled={disabled || missingChild || modelHint === null}
+            disabled={
+              disabled || runningWorkers >= projectWorkerLimit || missingChild || modelHint === null
+            }
             onClick={() => prepare("confirm")}
           >
             <T>Confirm and draft</T>

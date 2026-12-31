@@ -5,6 +5,7 @@ import { attachSidebarTree } from "../lib/sidebarTree";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { SidebarProjects } from "./sidebar/SidebarProjects";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -3904,6 +3905,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
+            {!isSearchingThreads && projectGroups.some((group) => !group.isScratch) ? (
+              <SidebarProjects
+                groups={projectGroups}
+                threadRef={routeThreadRef}
+                onOpen={openProjectMainChat}
+                onContextMenu={handleProjectFolderContextMenu}
+              />
+            ) : null}
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
                 <SharedTooltipTrigger

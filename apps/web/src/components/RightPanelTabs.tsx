@@ -51,6 +51,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  Ellipsis,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -1877,6 +1878,21 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                   {messages(msg("Context"))}
                 </Button>
               ) : null}
+              {discussionTab ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button size="icon-xs" variant="ghost-muted" aria-label={gt`Project menu`} />
+                    }
+                  >
+                    <Ellipsis aria-hidden />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem onClick={() => openSection("tasks")}>{gt`Task board`}</MenuItem>
+                    <MenuItem onClick={() => openSection("home")}>{gt`Overview`}</MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : null}
               {props.open !== false && canAddSurface ? (
                 <Menu open={addSurfaceMenuOpen} onOpenChange={setAddSurfaceMenuOpen}>
                   <SharedTooltipTrigger
@@ -1910,12 +1926,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                     onKeyDownCapture={handleAddSurfaceMenuKeyDown}
                   >
                     {discussionTab ? (
-                      <>
-                        <MenuItem onClick={() => openSection("plan")}>{gt`Create plan`}</MenuItem>
-                        <MenuItem onClick={() => openSection("tasks")}>{gt`Task board`}</MenuItem>
-                        <MenuItem onClick={() => openSection("projects")}>{gt`Projects`}</MenuItem>
-                        <MenuItem onClick={() => openSection("home")}>{gt`Overview`}</MenuItem>
-                      </>
+                      <MenuItem onClick={() => openSection("plan")}>{gt`Create plan`}</MenuItem>
                     ) : null}
                     {addSurfaceActions.map((action) => {
                       const Icon = action.icon;

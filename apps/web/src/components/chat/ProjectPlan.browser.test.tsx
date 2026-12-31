@@ -30,7 +30,12 @@ it("keeps a task plan local and protects the current main thread draft", async (
   await plan.click();
   expect(drafts.getComposerDraft(threadRef)?.prompt).toContain("只提供方案");
   drafts.setPrompt(threadRef, "");
-  await screen.rerender(<ProjectPlan threadRef={threadRef} modelHint="Review model" />);
+  await screen.rerender(<ProjectPlan threadRef={threadRef} runningWorkers={3} />);
+  await expect.element(plan).toBeEnabled();
+  await expect.element(confirm).toBeDisabled();
+  await screen.rerender(
+    <ProjectPlan threadRef={threadRef} runningWorkers={2} modelHint="Review model" />,
+  );
   await confirm.click();
   expect(drafts.getComposerDraft(threadRef)?.prompt).toContain("Review model");
   await expect.element(confirm).toBeDisabled();

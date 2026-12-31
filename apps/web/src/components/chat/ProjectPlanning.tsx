@@ -77,9 +77,11 @@ function Picker({
 
 export function ProjectPlanning({
   threadRef,
+  runningWorkers,
   preferencesOnly,
 }: {
   threadRef: ScopedThreadRef;
+  runningWorkers?: number;
   preferencesOnly?: boolean;
 }) {
   const gt = useGT();
@@ -135,7 +137,12 @@ export function ProjectPlanning({
   const stats = summarizeProjectFeedback(past);
   const usage = target?.usage;
   return (
-    <ProjectPlan threadRef={threadRef} modelHint={hint} preferencesOnly={preferencesOnly}>
+    <ProjectPlan
+      runningWorkers={runningWorkers}
+      threadRef={threadRef}
+      modelHint={hint}
+      preferencesOnly={preferencesOnly}
+    >
       <div className="space-y-2 rounded-lg border border-border/70 p-2.5 text-xs">
         <Picker
           label={gt`Worker model`}

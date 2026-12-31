@@ -1,26 +1,13 @@
-import {
-  scopedProjectKey,
-  scopedThreadKey,
-  scopeProjectRef,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
-import { isProjectMainChat } from "@t3tools/client-runtime/state/thread-list";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   projectTaskSection,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, FolderIcon } from "lucide-react";
+import { FolderIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { useConnectedEnvironmentIds } from "~/state/environments";
-import { buildThreadRouteParams } from "~/threadRoutes";
-import { useEnvironmentLookups } from "../CommandPaletteLookups";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { initialProjectPlan, ProjectPlanDraft } from "@t3tools/client-runtime/project-plan";
 
@@ -156,116 +143,6 @@ export function ProjectBoard({ rows, renderTask }: TaskProps) {
           </section>
         );
       })}
-    </div>
-  );
-}
-
-export function ProjectDirectory({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  const [search, setSearch] = useState("");
-  const [limit, setLimit] = useState(30);
-  const { environmentLabelById } = useEnvironmentLookups();
-  const projects = useProjects();
-  const shells = useQuietThreadShells();
-  const connected = new Set(useConnectedEnvironmentIds());
-  const main = new Map(
-    shells
-      .filter((t) => isProjectMainChat(t) && t.archivedAt === null)
-      .map((t) => [scopedProjectKey(t), t]),
-  );
-  const results = projects
-    .flatMap((p) => {
-      const key = scopedProjectKey(scopeProjectRef(p.environmentId, p.id));
-      const thread = main.get(key);
-      const env = environmentLabelById.get(p.environmentId) ?? p.environmentId;
-      if (
-        p.archivedAt ||
-        !thread ||
-        ![p.title, env, p.workspaceRoot].some((s) =>
-          s.toLowerCase().includes(search.trim().toLowerCase()),
-        )
-      )
-        return [];
-      const attention =
-        thread.hasPendingApprovals || thread.hasPendingUserInput || !!thread.pendingSubagentRequest;
-      const active =
-        threadRuntimeIsActive(thread.runtime) ||
-        !!thread.runningSubagentCount ||
-        !!thread.remoteWorking;
-      return [{ key, thread, p, env, attention, active }];
-    })
-    .sort(
-      (a, b) =>
-        Number(b.attention) - Number(a.attention) ||
-        Number(b.active ?? false) - Number(a.active ?? false) ||
-        b.thread.updatedAt.localeCompare(a.thread.updatedAt),
-    );
-  return (
-    <div className="space-y-2 text-xs">
-      <Input
-        size="compact"
-        placeholder={gt`Search projects or environments`}
-        aria-label={gt`Search projects or environments`}
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setLimit(30);
-        }}
-      />
-      <p className="text-muted-foreground">
-        <T>Visible projects with a main conversation</T> · {results.length}
-      </p>
-      {results.slice(0, limit).map(({ key, thread, p, env, attention, active }) => {
-        const current =
-          thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId;
-        return (
-          <button
-            type="button"
-            key={key}
-            aria-current={current ? "page" : undefined}
-            disabled={current}
-            className="block w-full space-y-1 rounded-lg border border-border/70 p-2.5 text-left enabled:cursor-pointer enabled:hover:bg-accent aria-current:bg-muted/60"
-            onClick={() =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-              })
-            }
-          >
-            <span className="flex items-center justify-between gap-2">
-              <strong className="truncate">{p.title}</strong>
-              {current ? (
-                gt`Current project`
-              ) : (
-                <ArrowUpRightIcon aria-hidden className="size-3.5" />
-              )}
-            </span>
-            <span className="block truncate text-muted-foreground">
-              {env} · {p.workspaceRoot}
-            </span>
-            <span className="block truncate">
-              {!connected.has(p.environmentId)
-                ? gt`Offline`
-                : attention
-                  ? gt`Needs attention`
-                  : thread.latestRun?.status === "failed"
-                    ? gt`Failed`
-                    : active
-                      ? gt`In progress`
-                      : gt`Idle`}{" "}
-              · {thread.modelSelection.model} · {new Date(thread.updatedAt).toLocaleDateString()}
-            </span>
-          </button>
-        );
-      })}
-      {results.length > limit ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => setLimit(limit + 30)}
-        >{gt`Show more`}</Button>
-      ) : null}
     </div>
   );
 }

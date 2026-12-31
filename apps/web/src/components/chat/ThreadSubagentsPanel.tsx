@@ -8,7 +8,7 @@ import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectPlanning } from "./ProjectPlanning";
 import { ProjectMemory } from "./ProjectMemory";
-import { ProjectHome, ProjectBoard, ProjectDirectory } from "./ProjectDashboard";
+import { ProjectHome, ProjectBoard } from "./ProjectDashboard";
 import { textDirection } from "~/textDirection";
 import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -1222,13 +1222,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         {gt`Discussions`}
       </Button>
       <span className="ml-2 text-xs text-muted-foreground">
-        {section === "plan"
-          ? gt`Plan`
-          : section === "tasks"
-            ? gt`Board`
-            : section === "projects"
-              ? gt`Projects`
-              : gt`Overview`}
+        {section === "plan" ? gt`Plan` : section === "tasks" ? gt`Board` : gt`Overview`}
       </span>
     </div>
   );
@@ -1251,10 +1245,16 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     />
   ) : section === "tasks" ? (
     <ProjectBoard {...tasks} />
-  ) : section === "projects" ? (
-    <ProjectDirectory threadRef={threadRef} />
   ) : section === "plan" ? (
-    <ProjectPlanning threadRef={threadRef} />
+    <ProjectPlanning
+      threadRef={threadRef}
+      runningWorkers={Math.max(
+        currentShell?.runningSubagentCount ?? 0,
+        overview.rows.filter(
+          ({ status }) => status === "running" || status === "pending" || status === "waiting",
+        ).length,
+      )}
+    />
   ) : section === "memory" ? (
     cwd ? (
       <ProjectMemory browse key={cwd} cwd={cwd} threadRef={threadRef} {...tasks} />

@@ -1558,6 +1558,20 @@ it("pins project files and previews results alongside their source discussion", 
       }),
   );
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
+  await page.getByRole("button", { name: "Projects", exact: true }).first().click();
+  const search = page.getByRole("textbox", { name: "Search projects or environments" });
+  const currentProject = page.getByRole("button", { name: /Current project/ });
+  await expect.element(currentProject).toBeVisible();
+  await search.fill("unknown-project");
+  await expect.element(currentProject).not.toBeInTheDocument();
+  await search.fill("render");
+  await expect.element(currentProject).toBeVisible();
+  await currentProject.click();
+  await page.getByRole("button", { name: "Project menu" }).click();
+  await page.getByRole("menuitem", { name: "Task board" }).click();
+  await expect.element(page.getByText("Board", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Discussions", exact: true }).first().click();
+
   await page.getByRole("button", { name: "Context", exact: true }).click();
   await page.getByRole("button", { name: "Pin report.md", exact: true }).click();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();

@@ -460,7 +460,7 @@ export interface ThreadSubagentOverviewRow {
   readonly sortTimeMs: number;
 }
 
-export const projectTaskSections = [
+const projectTaskSections = [
   "attention",
   "failed",
   "running",
