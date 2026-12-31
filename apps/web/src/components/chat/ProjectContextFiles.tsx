@@ -203,8 +203,8 @@ export function ProjectContextFiles({
     );
   }
   return (
-    <>
-      <div className="flex items-center gap-1 border-b border-border/60 px-3 py-2">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-3 py-2">
         {dir ? (
           <Button
             size="icon-xs"
@@ -267,28 +267,9 @@ export function ProjectContextFiles({
           <RefreshCw />
         </Button>
       </div>
-      <div className="space-y-3 px-5 py-4">
-        {search ? (
-          <Input
-            type="search"
-            size="compact"
-            placeholder={gt`Search this folder`}
-            aria-label={gt`Search this folder`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        ) : null}
+      <div className="relative min-h-0 flex-1">
         <div
-          hidden={!!dir || !!query}
-          className="overflow-hidden rounded-xl bg-foreground/5 px-5 pt-5"
-        >
-          <div className="rounded-t-lg border border-b-0 bg-card px-4 py-3 text-sm shadow-md">
-            {children}
-          </div>
-        </div>
-        <div hidden={!settings}>{advanced}</div>
-        <div
-          className={dragging ? "rounded-xl bg-info/10 ring-1 ring-info" : ""}
+          className="h-full space-y-3 overflow-y-auto overscroll-contain px-5 py-5"
           onDragOver={(e) => {
             if (!e.dataTransfer.types.includes(dragType) && !e.dataTransfer.types.includes("Files"))
               return;
@@ -302,9 +283,12 @@ export function ProjectContextFiles({
               setDragging(false);
           }}
           onDrop={(e) => {
+            if (!e.dataTransfer.types.includes(dragType) && !e.dataTransfer.types.includes("Files"))
+              return;
             e.preventDefault();
             e.stopPropagation();
             setDragging(false);
+            e.currentTarget.scrollTop = 0;
             const path = e.dataTransfer.getData(dragType);
             const entry = entries.find((item) => item.path === path);
             if (entry) pin(entry);
@@ -315,79 +299,106 @@ export function ProjectContextFiles({
             }
           }}
         >
-          <p className="mb-2 text-xs text-muted-foreground">{gt`Pinned`}</p>
-          {pins.length ? (
-            pins.map((p) => row(p, true))
-          ) : (
-            <div className="rounded-xl border border-dashed border-muted-foreground/40 py-6 text-center text-xs text-muted-foreground">{gt`Drag files here to pin them`}</div>
-          )}
-        </div>
-        {failure ? (
-          <p role="alert" className="text-xs text-destructive">
-            {failure}
-          </p>
-        ) : null}
-        {pending.length ? (
-          <div className="space-y-2 rounded-lg bg-muted p-3 text-xs">
-            <p className="break-all">
-              {pending.map((f) => f.name).join(", ")} → {cwd}/assets/
-            </p>
-            {canWrite ? (
-              <Button size="sm" disabled={busy} onClick={copy}>{gt`Copy and pin`}</Button>
-            ) : (
-              gt`Read-only`
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setPending([]);
-                setFailure("");
-              }}
-            >{gt`Cancel`}</Button>
+          {search ? (
+            <Input
+              type="search"
+              size="compact"
+              placeholder={gt`Search this folder`}
+              aria-label={gt`Search this folder`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          ) : null}
+          <div
+            hidden={!!dir || !!query}
+            className="overflow-hidden rounded-xl bg-foreground/5 px-5 pt-5"
+          >
+            <div className="rounded-t-lg bg-background text-sm shadow-md dark:bg-foreground/6">
+              {children}
+            </div>
           </div>
-        ) : null}
-        <div>
-          <button
-            type="button"
-            className="flex w-full items-center justify-between border-b py-2 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => setDescending(!descending)}
-          >
-            {gt`Name`}
-            {descending ? <ArrowDown className="size-3.5" /> : <ArrowUp className="size-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => visit("")}
-            className="flex w-full items-center gap-3 border-b px-1 py-3 text-start text-xs text-muted-foreground"
-          >
-            <FolderSymlink className="size-5 shrink-0 text-info" />
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium text-foreground">
-                {fileBasename(cwd)}
+          <div hidden={!settings}>{advanced}</div>
+          <div>
+            <p className="mb-2 text-xs text-muted-foreground">{gt`Pinned`}</p>
+            {pins.length ? (
+              pins.map((p) => row(p, true))
+            ) : (
+              <div className="rounded-xl border border-dashed border-muted-foreground/40 py-6 text-center text-xs text-muted-foreground">{gt`Drag files here to pin them`}</div>
+            )}
+          </div>
+          {failure ? (
+            <p role="alert" className="text-xs text-destructive">
+              {failure}
+            </p>
+          ) : null}
+          {pending.length ? (
+            <div className="space-y-2 rounded-lg bg-muted p-3 text-xs">
+              <p className="break-all">
+                {pending.map((f) => f.name).join(", ")} → {cwd}/assets/
+              </p>
+              {canWrite ? (
+                <Button size="sm" disabled={busy} onClick={copy}>{gt`Copy and pin`}</Button>
+              ) : (
+                gt`Read-only`
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setPending([]);
+                  setFailure("");
+                }}
+              >{gt`Cancel`}</Button>
+            </div>
+          ) : null}
+          <div>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between border-b py-2 text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => setDescending(!descending)}
+            >
+              {gt`Name`}
+              {descending ? <ArrowDown className="size-3.5" /> : <ArrowUp className="size-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => visit("")}
+              className="flex w-full items-center gap-3 border-b px-1 py-3 text-start text-xs text-muted-foreground"
+            >
+              <FolderSymlink className="size-5 shrink-0 text-info" />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-foreground">
+                  {fileBasename(cwd)}
+                </span>
+                {gt`Project folder`}
               </span>
-              {gt`Project folder`}
-            </span>
-          </button>
-          {listing.error ??
-            (listing.isPending
-              ? gt`Loading…`
-              : filtered.length
-                ? filtered.slice(0, limit).map((e) => row(e, false))
-                : gt`No files found.`)}
-          {filtered.length > limit ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setLimit(limit + 60)}
-            >{gt`Show more`}</Button>
-          ) : null}
-          {listing.data?.truncated ? (
-            <p className="text-xs text-muted-foreground">{gt`Only part of this folder is available.`}</p>
-          ) : null}
+            </button>
+            {listing.error ??
+              (listing.isPending
+                ? gt`Loading…`
+                : filtered.length
+                  ? filtered.slice(0, limit).map((e) => row(e, false))
+                  : gt`No files found.`)}
+            {filtered.length > limit ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setLimit(limit + 60)}
+              >{gt`Show more`}</Button>
+            ) : null}
+            {listing.data?.truncated ? (
+              <p className="text-xs text-muted-foreground">{gt`Only part of this folder is available.`}</p>
+            ) : null}
+          </div>
         </div>
+        {dragging ? (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 rounded-lg ring-2 ring-inset ring-info inset-shadow-sm inset-shadow-info/20"
+          />
+        ) : null}
       </div>
-    </>
+    </div>
   );
 }

@@ -1514,8 +1514,11 @@ it("shares project roles with planning without replacing the main draft", async 
   await insertText("Keep this draft");
   await page.getByRole("button", { name: "Context", exact: true }).click();
   await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await page.getByRole("button", { name: /^Instructions/ }).click();
+  await expect.element(page.getByRole("textbox", { name: "Instructions" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByText("Project overview", { exact: true }).first().click();
-  await page.getByRole("button", { name: "Edit", exact: true }).nth(1).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   await page
     .getByRole("textbox", { name: "Project description" })
     .fill("Build the project workspace");
@@ -1588,8 +1591,7 @@ it("pins project files and previews results alongside their source discussion", 
     .element(page.getByRole("dialog", { name: "Workspace panel" }))
     .not.toBeInTheDocument();
   const dropZone = page.getByText("Drag files here to pin them", { exact: true });
-  function dropOnPins(dataTransfer: DataTransfer) {
-    const target = dropZone.element();
+  function dropOnPins(dataTransfer: DataTransfer, target = dropZone.element()) {
     const init = { bubbles: true, cancelable: true, dataTransfer };
     expect(target.dispatchEvent(new DragEvent("dragover", init))).toBe(false);
     target.dispatchEvent(new DragEvent("drop", init));
@@ -1600,7 +1602,7 @@ it("pins project files and previews results alongside their source discussion", 
   report
     .element()
     .dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
-  dropOnPins(transfer);
+  dropOnPins(transfer, report.element());
   await expect.element(dropZone).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
   await page.getByRole("button", { name: "Context", exact: true }).click();
@@ -1608,7 +1610,7 @@ it("pins project files and previews results alongside their source discussion", 
   await expect.element(dropZone).toBeVisible();
   const external = new DataTransfer();
   external.items.add(new File(["# Imported"], "imported.md", { type: "text/markdown" }));
-  dropOnPins(external);
+  dropOnPins(external, page.getByRole("button", { name: /^Instructions/ }).element());
   const copy = page.getByRole("button", { name: "Copy and pin", exact: true });
   await expect.element(copy).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();

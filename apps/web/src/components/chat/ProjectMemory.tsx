@@ -225,21 +225,42 @@ function MemoryNote({
     drafts.setPrompt(threadRef, [prompt, `${label}\n${saved}`].filter(Boolean).join("\n\n"));
     toastManager.add({ type: "success", title: gt`Added to draft` });
   }
+  const beginEdit = () => setEdit({ base: saved, value: saved });
   return (
-    <section className={instruction ? "space-y-1" : "space-y-1 border-t border-border/60 pt-2"}>
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <h3 className="font-medium">{label}</h3>
-        {!edit ? (
-          <Button size="xs" variant="ghost" onClick={() => setEdit({ base: saved, value: saved })}>
-            <T>Edit</T>
-          </Button>
-        ) : null}
-      </div>
+    <section
+      className={
+        instruction ? (edit ? "space-y-2 p-4" : "") : "space-y-1 border-t border-border/60 pt-2"
+      }
+    >
+      {instruction && !edit ? (
+        <button
+          type="button"
+          className="block w-full rounded-t-lg px-4 py-3.5 text-start hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          onClick={beginEdit}
+        >
+          <span className="block text-base font-medium">{gt`Instructions`}</span>
+          <span
+            dir={saved ? textDirection(saved) : undefined}
+            className="mt-1 line-clamp-3 text-sm whitespace-pre-wrap wrap-anywhere text-muted-foreground"
+          >
+            {saved || gt`Describe how to work on this project.`}
+          </span>
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <h3 className="font-medium">{instruction ? gt`Instructions` : label}</h3>
+          {!edit ? (
+            <Button size="xs" variant="ghost" onClick={beginEdit}>
+              <T>Edit</T>
+            </Button>
+          ) : null}
+        </div>
+      )}
       {edit ? (
         <>
           <Textarea
             size="sm"
-            aria-label={label}
+            aria-label={instruction ? gt`Instructions` : label}
             value={edit.value}
             onChange={(event) => setEdit({ ...edit, value: event.target.value })}
           />
@@ -263,15 +284,16 @@ function MemoryNote({
         </>
       ) : (
         <>
-          {instruction && !saved ? (
-            <p className="text-xs text-muted-foreground">{gt`Describe how to work on this project.`}</p>
-          ) : null}
-          {saved ? (
+          {!instruction && saved ? (
             <p dir={textDirection(saved)} className="select-text whitespace-pre-wrap wrap-anywhere">
               {saved}
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-1">
+          <div
+            className={
+              instruction ? "flex flex-wrap gap-1 px-4 pb-3 empty:hidden" : "flex flex-wrap gap-1"
+            }
+          >
             {saved.trim() ? (
               <Button size="xs" variant="outline" onClick={append}>
                 <T>Add to draft</T>
