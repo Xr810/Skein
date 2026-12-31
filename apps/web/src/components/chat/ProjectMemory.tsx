@@ -142,39 +142,44 @@ function MemoryPanel({
   );
   if (!browse) return memory;
   return (
-    <ProjectContextFiles threadRef={threadRef} cwd={cwd}>
-      <div className="space-y-2">
-        <MemoryNote
-          storageKey={`skein.projectMemory.v1.${scope}.rules`}
-          threadRef={threadRef}
-          label={labels.rules}
-          query=""
-          instruction
-        />
-        <details className="border-t pt-2 text-xs">
-          <summary className="cursor-pointer font-medium">
-            <T>Project overview</T>
-          </summary>
-          <div className="mt-2 space-y-2">
-            {(["description", "goals"] as const).map((kind) => (
-              <MemoryNote
-                key={kind}
-                storageKey={`skein.projectMemory.v1.${scope}.${kind}`}
-                threadRef={threadRef}
-                label={labels[kind]}
-                query=""
-              />
-            ))}
-          </div>
-        </details>
-        <details className="border-t pt-2 text-xs">
-          <summary className="cursor-pointer font-medium">
-            <T>Memory</T>
-          </summary>
-          {memory}
-        </details>
-        <ProjectPreferences threadRef={threadRef} />
-      </div>
+    <ProjectContextFiles
+      threadRef={threadRef}
+      cwd={cwd}
+      advanced={
+        <div className="space-y-2">
+          <details className="border-t pt-2 text-xs">
+            <summary className="cursor-pointer font-medium">
+              <T>Project overview</T>
+            </summary>
+            <div className="mt-2 space-y-2">
+              {(["description", "goals"] as const).map((kind) => (
+                <MemoryNote
+                  key={kind}
+                  storageKey={`skein.projectMemory.v1.${scope}.${kind}`}
+                  threadRef={threadRef}
+                  label={labels[kind]}
+                  query=""
+                />
+              ))}
+            </div>
+          </details>
+          <details className="border-t pt-2 text-xs">
+            <summary className="cursor-pointer font-medium">
+              <T>Memory</T>
+            </summary>
+            {memory}
+          </details>
+          <ProjectPreferences threadRef={threadRef} />
+        </div>
+      }
+    >
+      <MemoryNote
+        storageKey={`skein.projectMemory.v1.${scope}.rules`}
+        threadRef={threadRef}
+        label={labels.rules}
+        query=""
+        instruction
+      />
     </ProjectContextFiles>
   );
 }
@@ -259,7 +264,7 @@ function MemoryNote({
       ) : (
         <>
           {instruction && !saved ? (
-            <p className="text-xs text-muted-foreground">{gt`Describe how to work on this project. Add saved rules to a draft to share them.`}</p>
+            <p className="text-xs text-muted-foreground">{gt`Describe how to work on this project.`}</p>
           ) : null}
           {saved ? (
             <p dir={textDirection(saved)} className="select-text whitespace-pre-wrap wrap-anywhere">

@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   type HostStorageSummary,
   percentOf,
@@ -152,7 +152,9 @@ function DiskTooltip({
 /** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
 export function ThreadDetailsMachineLoad({
   environmentId,
+  manual = false,
 }: {
+  manual?: boolean;
   readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
@@ -163,9 +165,13 @@ export function ThreadDetailsMachineLoad({
     readServerDocumentVisible,
   );
   const pollingActive = !hiddenThread && documentVisible;
+  const resources = serverEnvironment.hostResources({ environmentId, input: {} });
+  const refresh = useAtomRefresh(resources);
   const result = useAtomValue(
     pollingActive
-      ? serverEnvironment.liveHostResources({ environmentId, input: {} })
+      ? manual
+        ? resources
+        : serverEnvironment.liveHostResources({ environmentId, input: {} })
       : IDLE_HOST_RESOURCES_ATOM,
   );
   const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
@@ -180,7 +186,15 @@ export function ThreadDetailsMachineLoad({
   const sample = result._tag === "Success" ? result.value : null;
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
-  if (!connected || sample === null || sample === staleSample) return null;
+  const reload = manual ? (
+    <button
+      type="button"
+      className="ms-auto block px-2 text-2xs text-muted-foreground hover:text-foreground"
+      onClick={refresh}
+    >{gt`Refresh`}</button>
+  ) : null;
+  if (!connected || sample === null || sample === staleSample)
+    return connected && result._tag === "Failure" ? reload : null;
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const storage = summarizeHostStorage(snapshot);
@@ -189,7 +203,7 @@ export function ThreadDetailsMachineLoad({
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
     <ThreadDetailsSection
-      headingId="thread-details-machine-load-heading"
+      headingId={manual ? "sidebar-machine-load" : "thread-details-machine-load-heading"}
       title={gt`Machine load`}
       showHeading={false}
       data-thread-details-compact-rows
@@ -267,6 +281,7 @@ export function ThreadDetailsMachineLoad({
           />
         ) : null}
       </div>
+      {reload}
     </ThreadDetailsSection>
   );
 }

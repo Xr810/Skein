@@ -20,7 +20,7 @@ import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
-import { SidebarUsage } from "./SidebarUsage";
+import { SidebarDashboard, SidebarUsage } from "./SidebarUsage";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -290,72 +290,79 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
-      {isOnUtilityPage ? (
-        <SidebarMenuItem className="min-w-0 flex-1">
-          <SidebarMenuButton onClick={handleBackClick}>
-            <ArrowLeftIcon />
-            <span>
-              <T>Back</T>
-            </span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ) : (
-        <>
-          <SidebarUtilityItem
-            icon={
-              <>
-                <SettingsIcon />
-                {hasMcpFailures ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Settings`}
-            onClick={handleSettingsClick}
-          />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+    <>
+      {!isOnUtilityPage ? (
+        <SidebarDashboard
+          showUsage={!hiddenEntries.includes("usage")}
+          onOpenUsage={handleUsageClick}
+        />
+      ) : null}
+      <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+        {isOnUtilityPage ? (
+          <SidebarMenuItem className="min-w-0 flex-1">
+            <SidebarMenuButton onClick={handleBackClick}>
+              <ArrowLeftIcon />
+              <span>
+                <T>Back</T>
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ) : (
+          <>
             <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt`Pull requests`}
-              onClick={handlePullRequestsClick}
+              icon={
+                <>
+                  <SettingsIcon />
+                  {hasMcpFailures ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+                    />
+                  ) : null}
+                </>
+              }
+              label={gt`Settings`}
+              onClick={handleSettingsClick}
             />
-          ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
+            {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+              <SidebarUtilityItem
+                icon={<PullRequestGlyph.pullRequest />}
+                label={gt`Pull requests`}
+                onClick={handlePullRequestsClick}
+              />
+            ) : null}
+            {issuesSupported && !hiddenEntries.includes("issues") ? (
+              <SidebarUtilityItem
+                icon={<IssueGlyph.issue />}
+                label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+                onClick={handleIssuesClick}
+              />
+            ) : null}
+            {!hiddenEntries.includes("usage") ? (
+              <SidebarUsage onOpenUsage={handleUsageClick} />
+            ) : null}
             <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
+              icon={
+                <>
+                  <GiftIcon />
+                  {isWrappedUnopened ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                    />
+                  ) : null}
+                </>
+              }
+              label={gt`Wrapped 2026`}
+              onClick={handleWrappedClick}
             />
-          ) : null}
-          {!hiddenEntries.includes("usage") ? (
-            <SidebarUsage onOpenUsage={handleUsageClick} />
-          ) : null}
-          <SidebarUtilityItem
-            icon={
-              <>
-                <GiftIcon />
-                {isWrappedUnopened ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Wrapped 2026`}
-            onClick={handleWrappedClick}
-          />
-        </>
-      )}
-      <SidebarThreadUndoNotice />
-      <SidebarHostPressureWarning />
-      <SidebarUpdatePill />
-    </SidebarMenu>
+          </>
+        )}
+        <SidebarThreadUndoNotice />
+        <SidebarHostPressureWarning />
+        <SidebarUpdatePill />
+      </SidebarMenu>
+    </>
   );
 });
 

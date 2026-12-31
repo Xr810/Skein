@@ -1,3 +1,11 @@
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useThreadOutline } from "../../state/entities";
+import { findLatestTaskList } from "../../session-logic";
+import { ThreadDetailsTasks } from "../chat/ThreadDetailsTasks";
+import { ThreadDetailsMachineLoad } from "../chat/ThreadDetailsMachineLoad";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { ChevronDownIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { projectUsageRanking, type UsageDriver } from "@t3tools/client-runtime/state/project-usage";
@@ -41,7 +49,126 @@ export function SidebarUsage({ onOpenUsage }: { onOpenUsage: () => void }) {
   );
 }
 
-function UsageDetails({ close, onOpenUsage }: { close: () => void; onOpenUsage: () => void }) {
+export function SidebarDashboard({
+  showUsage,
+  onOpenUsage,
+}: {
+  showUsage: boolean;
+  onOpenUsage: () => void;
+}) {
+  const primary = usePrimaryEnvironmentId();
+  const outline = useThreadOutline(useThreadRouteRef());
+  const plan = findLatestTaskList(outline?.projection ?? null);
+  return (
+    <div
+      data-drag-region-clipped-no-drag
+      className="max-h-[40dvh] overflow-y-auto rounded-xl border border-border/60 bg-background/40 empty:hidden"
+    >
+      {plan ? <ThreadDetailsTasks plan={plan} compact={false} headingId="sidebar-tasks" /> : null}
+      {showUsage ? <RemainingUsage onOpenUsage={onOpenUsage} /> : null}
+      {primary ? <ThreadDetailsMachineLoad environmentId={primary} manual /> : null}
+    </div>
+  );
+}
+
+function RemainingUsage({ onOpenUsage }: { onOpenUsage: () => void }) {
+  const gt = useGT();
+  const now = Date.parse(useNowMinute() + ":00Z");
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const thread = useQuietThreadShell(useThreadRouteRef());
+  const active = thread
+    ? presentations
+        .get(thread.environmentId)
+        ?.serverConfig?.providers.find((p) => p.instanceId === thread.providerInstanceId)?.driver
+    : undefined;
+  const { pools } = collectAgentLimits(presentations, now);
+  const [selection, select] = useState("");
+  const [open, setOpen] = useState(false);
+  const pool = pools.find((p) => p.driver === (selection || active)) ?? pools[0];
+  if (!pool)
+    return (
+      <button
+        type="button"
+        className="w-full p-3 text-xs text-muted-foreground"
+        onClick={onOpenUsage}
+      >{gt`Account limits unavailable`}</button>
+    );
+  const { driver, windows } = pool;
+  const label = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+  const supported = driver === "codex" || driver === "claudeAgent";
+  return (
+    <section className="space-y-2 px-3 py-2 text-xs [section~&]:border-t">
+      <div className="relative flex items-center gap-2 py-1 font-medium">
+        <ProviderInstanceIcon driverKind={driver} displayName={label} iconClassName="size-4" />
+        <span className="flex-1 truncate">{label}</span>
+        <ChevronDownIcon className="size-3.5" />
+        <select
+          aria-label={gt`Provider`}
+          className="absolute inset-0 w-full cursor-pointer opacity-0"
+          value={driver}
+          onChange={(e) => select(e.target.value)}
+        >
+          {pools.map((p) => (
+            <option key={p.driver} value={p.driver}>
+              {PROVIDER_DISPLAY_NAMES[p.driver] ?? p.driver}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Popover open={open} onOpenChange={(value) => (supported ? setOpen(value) : onOpenUsage())}>
+        <PopoverTrigger className="w-full">
+          <span className="grid w-full grid-cols-2 gap-1.5 text-start tabular-nums">
+            {windows.map((w) => (
+              <span
+                key={w.id}
+                aria-label={gt`${{ label: w.label }}: ${{ left: w.remainingPercent }}% left`}
+                className={
+                  "relative flex items-center justify-between gap-1 overflow-hidden rounded-md bg-foreground/5 px-2 py-2 hover:bg-foreground/10 " +
+                  (w.label.length > 9 || windows.length === 1 ? "col-span-2" : "")
+                }
+              >
+                <span
+                  className={
+                    "absolute inset-y-0 start-0 " +
+                    (w.remainingPercent <= 20 ? "bg-warning/25" : "bg-foreground/10")
+                  }
+                  style={{ width: w.remainingPercent + "%" }}
+                />
+                {w.paceRemainingPercent !== null ? (
+                  <span
+                    className="absolute inset-y-0 border-s border-dashed border-foreground/40"
+                    style={{ insetInlineStart: w.paceRemainingPercent + "%" }}
+                  />
+                ) : null}
+                <span className="relative truncate">{w.label}</span>
+                <strong className="relative font-medium">{w.remainingPercent}%</strong>
+              </span>
+            ))}
+          </span>
+        </PopoverTrigger>
+        <PopoverPopup side="top" align="start" width="lg">
+          {open && supported ? (
+            <UsageDetails
+              initialDriver={driver === "codex" ? "codex" : "claudeAgent"}
+              close={() => setOpen(false)}
+              onOpenUsage={onOpenUsage}
+            />
+          ) : null}
+        </PopoverPopup>
+      </Popover>
+    </section>
+  );
+}
+
+function UsageDetails({
+  close,
+  onOpenUsage,
+  initialDriver,
+}: {
+  initialDriver?: UsageDriver;
+  close: () => void;
+  onOpenUsage: () => void;
+}) {
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
@@ -61,7 +188,7 @@ function UsageDetails({ close, onOpenUsage }: { close: () => void; onOpenUsage: 
         .get(thread.environmentId)
         ?.serverConfig?.providers.find((p) => p.instanceId === thread.providerInstanceId)?.driver
     : undefined;
-  const [selection, setSelection] = useState<UsageDriver | null>(null);
+  const [selection, setSelection] = useState<UsageDriver | null>(initialDriver ?? null);
   const driver =
     selection ??
     (activeDriver === "codex" || (!activeDriver && pools.some((p) => p.driver === "codex"))
@@ -132,16 +259,13 @@ function UsageDetails({ close, onOpenUsage }: { close: () => void; onOpenUsage: 
                   <span className="me-auto truncate font-medium">{window.label}</span>
                   <span className="text-muted-foreground">{formatResetsIn(window, now, m)}</span>
                   <span className={warning ? "font-medium text-warning" : ""}>
-                    {(window.usedPercent / 100).toLocaleString(locale, {
-                      style: "percent",
-                      maximumFractionDigits: 1,
-                    })}
+                    {gt`${{ left: Math.round((100 - window.usedPercent) * 10) / 10 }}% left`}
                   </span>
                 </div>
                 <div className="h-1 overflow-hidden rounded-full bg-muted">
                   <div
                     className={warning ? "h-full bg-warning" : "h-full bg-info"}
-                    style={{ width: window.usedPercent + "%" }}
+                    style={{ width: 100 - window.usedPercent + "%" }}
                   />
                 </div>
                 {warning ? (
@@ -203,12 +327,6 @@ function UsageDetails({ close, onOpenUsage }: { close: () => void; onOpenUsage: 
               {all ? gt`Show less` : gt`View all`}
             </button>
           ) : null}
-          <p className="text-muted-foreground">
-            <T>
-              Partial history. Only complete turn reports loaded in this window since the last
-              refresh are counted.
-            </T>
-          </p>
         </section>
       ) : null}
     </div>

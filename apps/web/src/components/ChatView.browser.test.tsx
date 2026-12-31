@@ -1513,6 +1513,7 @@ it("shares project roles with planning without replacing the main draft", async 
   await userEvent.click(page.getByTestId("composer-editor"));
   await insertText("Keep this draft");
   await page.getByRole("button", { name: "Context", exact: true }).click();
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
   await page.getByText("Project overview", { exact: true }).first().click();
   await page.getByRole("button", { name: "Edit", exact: true }).nth(1).click();
   await page
@@ -1586,10 +1587,55 @@ it("pins project files and previews results alongside their source discussion", 
   await expect
     .element(page.getByRole("dialog", { name: "Workspace panel" }))
     .not.toBeInTheDocument();
-  await page.getByRole("button", { name: "Pin report.md", exact: true }).click();
+  const dropZone = page.getByText("Drag files here to pin them", { exact: true });
+  function dropOnPins(dataTransfer: DataTransfer) {
+    const target = dropZone.element();
+    const init = { bubbles: true, cancelable: true, dataTransfer };
+    expect(target.dispatchEvent(new DragEvent("dragover", init))).toBe(false);
+    target.dispatchEvent(new DragEvent("drop", init));
+  }
+  const report = page.getByText("report.md", { exact: true }).first();
+  await expect.element(report).toBeVisible();
+  const transfer = new DataTransfer();
+  report
+    .element()
+    .dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
+  dropOnPins(transfer);
+  await expect.element(dropZone).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
   await page.getByRole("button", { name: "Context", exact: true }).click();
   await page.getByRole("button", { name: "Unpin report.md", exact: true }).first().click();
+  await expect.element(dropZone).toBeVisible();
+  const external = new DataTransfer();
+  external.items.add(new File(["# Imported"], "imported.md", { type: "text/markdown" }));
+  dropOnPins(external);
+  const copy = page.getByRole("button", { name: "Copy and pin", exact: true });
+  await expect.element(copy).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.element(copy).not.toBeInTheDocument();
+  await expect.element(dropZone).toBeVisible();
+  using _write = answerRpc(
+    WS_METHODS.projectsWriteFile,
+    ({
+      relativePath,
+      contents,
+      encoding,
+    }: {
+      relativePath: string;
+      contents: string;
+      encoding: string;
+    }) => {
+      expect(relativePath).toMatch(/^assets\/[^/]+\/imported\.md$/);
+      expect(encoding).toBe("base64");
+      expect(atob(contents)).toBe("# Imported");
+      return Effect.succeed({ relativePath });
+    },
+  );
+  dropOnPins(external);
+  await copy.click();
+  await expect
+    .element(page.getByRole("button", { name: /^Unpin assets\/.*imported\.md/ }))
+    .toBeVisible();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
   await page.getByRole("button", { name: "View all", exact: true }).click();
   await page.getByRole("button", { name: "report.md", exact: true }).first().click();
@@ -1629,6 +1675,7 @@ it("keeps a delegated reply separate from the parent draft across the overview",
   await expect.element(search).toBeVisible();
   await expect.element(page.getByRole("button", { name: "docs/report.md" }).first()).toBeVisible();
   await page.getByRole("button", { name: "Context", exact: true }).click();
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
   await page.getByText("Memory", { exact: true }).first().click();
   await expect
     .element(page.getByRole("searchbox", { name: "Search notes, tasks, models, status or date" }))
@@ -1820,15 +1867,46 @@ it("separates composer capacity from provider-specific project turn totals", asy
     ],
   };
   using _environment = installFakeEnvironment([thread], {
-    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+    providers: [
+      {
+        ...CLAUDE_PROVIDER,
+        usageLimits: {
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          windows: [
+            {
+              id: "session",
+              kind: "session",
+              label: "Session",
+              usedPercent: 27,
+              windowDurationMins: 300,
+            },
+          ],
+        },
+      },
+      CODEX_PROVIDER,
+    ],
   });
+  using _resources = answerRpc(WS_METHODS.serverGetHostResources, () =>
+    Effect.succeed({
+      sampledAt: 0,
+      cpuUtilization: 0.19,
+      cpuCount: 8,
+      availableMemoryBytes: 6500000000,
+      totalMemoryBytes: 24000000000,
+      diskFreeBytes: 212000000000,
+      diskTotalBytes: 926000000000,
+    }),
+  );
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
   await page.getByRole("button", { name: "Context window", exact: true }).first().click();
   await expect.element(page.getByText("25% used", { exact: true })).toBeVisible();
   await expect.element(page.getByText("750,000", { exact: true })).toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await page.getByRole("button", { name: "Usage", exact: true }).first().click();
+  await expect.element(page.getByText("73%", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("19%", { exact: true })).toBeVisible();
+  await page.getByText("73%", { exact: true }).click();
+  await expect.element(page.getByText("73% left", { exact: true })).toBeVisible();
   await expect.element(page.getByText("420,000 tokens", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Codex", exact: true }).first().click();
   await expect.element(page.getByText("No recorded turns for this provider.")).toBeVisible();

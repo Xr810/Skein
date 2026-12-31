@@ -20,7 +20,9 @@ const STATUS_LABEL = {
 export function ThreadDetailsTasks({
   plan,
   compact,
+  headingId = "thread-details-tasks-heading",
 }: {
+  headingId?: string;
   readonly plan: TaskListPlan;
   readonly compact: boolean;
 }) {
@@ -46,7 +48,7 @@ export function ThreadDetailsTasks({
     const label = current?.text ?? gt`All done`;
     return (
       <ThreadDetailsSection
-        headingId="thread-details-tasks-heading"
+        headingId={headingId}
         title={gt`Tasks`}
         showHeading={false}
         data-thread-details-compact-rows
@@ -67,7 +69,7 @@ export function ThreadDetailsTasks({
 
   return (
     <ThreadDetailsSection
-      headingId="thread-details-tasks-heading"
+      headingId={headingId}
       title={gt`Tasks`}
       actions={
         <Button
