@@ -161,7 +161,6 @@ export function ThreadDetailsBlocks(props: {
                 <div data-thread-details-block>{props.blocks[block.id]}</div>
               </div>
             ));
-            const seamless = group === "versionControl" && props.density !== "full";
             return (
               <div
                 // Stable while blocks move within a run, so the section keeps its children's state.
@@ -171,22 +170,11 @@ export function ThreadDetailsBlocks(props: {
                     : `${group}-${runs.slice(0, index).filter((other) => other[0]!.group === group).length}`
                 }
                 data-thread-details-unit
-                data-thread-details-seamless={seamless || undefined}
                 // A unit hides when its blocks render nothing; a divider follows only a unit that shows.
-                // Place the divider on the inner section when one exists so theme rules that restyle a
-                // section's top border override this line instead of painting a second one under it.
+                // `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon.
                 className={cn(
-                  "not-has-[[data-thread-details-block]:not(:empty)]:hidden",
-                  "[&:has(+[data-thread-details-unit][data-thread-details-seamless]_[data-thread-details-block]:not(:empty))>section]:pb-0",
-                  seamless
-                    ? "[[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&>section]:pt-0"
-                    : group === null
-                      ? [
-                          "border-border/65 [&>div>[data-thread-details-block]>section]:border-border/65",
-                          "[[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&:not(:has(>div>[data-thread-details-block]>section))]:border-t",
-                          "[[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&>div>[data-thread-details-block]>section]:border-t",
-                        ]
-                      : "[&>section]:border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&>section]:border-t",
+                  "not-has-[[data-thread-details-block]>*]:hidden",
+                  "border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]>*)~&]:border-t",
                 )}
               >
                 {group === null ? (
