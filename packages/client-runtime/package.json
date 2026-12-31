@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./project-models": "./src/projectModels.ts",
     "./thread-message-jump": "./src/threadMessageJump.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",
     "./access-matrix": "./src/accessMatrix.ts",
@@ -30,6 +31,7 @@
     "./zip/error": "./src/zip/zipError.ts",
     "./zip/error-messages": "./src/zip/zipErrorMessages.ts",
     "./zip/tree": "./src/zip/zipTree.ts",
+    "./project-plan": "./src/projectPlan.ts",
     "./project-entry-path": "./src/projectEntryPath.ts",
     "./workspace-basename-lookup": "./src/workspaceBasenameLookup.ts",
     "./relative-time": "./src/relativeTime.ts",

@@ -435,6 +435,9 @@ describe("deriveThreadSubagentsOverview", () => {
       ),
     ).toBe("attention");
     expect(projectTaskSection(task({}))).toBe("syncing");
+    expect(
+      projectTaskSection({ ...task({ settledOverride: "settled" }), status: "interrupted" }),
+    ).toBe("stopped");
     expect(projectTaskDetail(task({}))).toBeNull();
     expect(
       projectTaskSection(

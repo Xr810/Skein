@@ -504,8 +504,8 @@ export function projectTaskSection(row: ThreadSubagentOverviewRow): ProjectTaskS
   ) {
     return "review";
   }
-  if (childShell?.settledOverride === "settled") return "settled";
   if (status === "cancelled" || status === "interrupted") return "stopped";
+  if (childShell?.settledOverride === "settled") return "settled";
   if (status === "idle") return row.rawSubagent?.parked ? "waiting" : "idle";
   return projectTaskDetail(row)?.trim() ? "completed" : "syncing";
 }

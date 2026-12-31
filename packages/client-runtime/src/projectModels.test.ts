@@ -1,0 +1,117 @@
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import {
+  projectModelCatalog,
+  recommendProjectModel,
+  summarizeProjectFeedback,
+} from "./projectModels.ts";
+
+const environmentId = EnvironmentId.make("test");
+const now = Date.parse("2026-12-20T10:00:00Z");
+function entry(id: string, age: number, usedPercent: number) {
+  const checkedAt = DateTime.formatIso(DateTime.makeUnsafe(now - age * 60_000));
+  const snapshot: ServerProvider = {
+    instanceId: ProviderInstanceId.make(id),
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated", profileId: "shared-profile" },
+    checkedAt,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt,
+      windows: [{ id: "primary", kind: "weekly", label: "Week", usedPercent, modelIds: ["one"] }],
+    },
+  };
+  return {
+    snapshot,
+    displayName: id,
+    options: [
+      { slug: "one", name: "One" },
+      { slug: "two", name: "Two" },
+    ],
+  };
+}
+
+describe("project model routing", () => {
+  it("shares the newest quota across logins, respects model scope and never infers capacity from expired reports", () => {
+    const entries = [entry("a", 10, 100), entry("b", 2, 10)];
+    const catalog = projectModelCatalog(environmentId, entries, [], [], now);
+    expect(catalog.map((m) => m.usage?.remainingPercent)).toEqual([90, null, 90, null]);
+    expect(new Set(catalog.map((m) => m.key)).size).toBe(4);
+    expect(catalog.map((m) => m.key).join()).not.toContain("shared-profile");
+    expect(
+      projectModelCatalog(environmentId, [entry("a", 1, 100)], [], [], now).map((m) => m.model),
+    ).toEqual(["two"]);
+    expect(
+      projectModelCatalog(environmentId, [entry("a", 30, 100)], [], [], now)[0]?.usage,
+    ).toMatchObject({ stale: true, remainingPercent: null });
+  });
+
+  const models = projectModelCatalog(environmentId, [entry("a", 1, 10)], [], [], now);
+  const benchmarks = models.map((m, i) => ({
+    key: m.key,
+    category: "code",
+    source: "suite",
+    version: "1",
+    conditions: "same",
+    date: "2026-12-20",
+    score: i,
+    priceUsd: i,
+  }));
+  const input = {
+    models,
+    category: "code",
+    fixedKey: models[0]!.key,
+    benchmarks,
+    feedback: [],
+    difficulty: "hard",
+  } as const;
+  it("waits for an unavailable manual choice and falls back when versions differ", () => {
+    expect(recommendProjectModel({ ...input, manualKey: "gone" })).toMatchObject({
+      choice: null,
+      mode: "unavailable",
+    });
+    const mixed = benchmarks.map((b, i) => ({ ...b, version: String(i) }));
+    expect(recommendProjectModel({ ...input, benchmarks: mixed })).toMatchObject({
+      choice: models[0],
+      mode: "fixed",
+    });
+    expect(recommendProjectModel(input)).toMatchObject({
+      choice: models[1],
+      reasons: ["benchmark", "unknownQuota"],
+    });
+    expect(recommendProjectModel({ ...input, difficulty: "easy" })).toMatchObject({
+      choice: models[0],
+      reasons: ["price"],
+    });
+  });
+  it("requires repeated outcomes from the same task category and keeps unreported cost unknown", () => {
+    const feedback = models.flatMap((m, i) =>
+      Array.from({ length: 3 }, () => ({
+        key: m.key,
+        category: "code",
+        success: true,
+        rework: i === 0,
+      })),
+    );
+    expect(summarizeProjectFeedback(feedback)).toEqual({
+      count: 6,
+      successes: 6,
+      rework: 3,
+      costUsd: null,
+    });
+    expect(recommendProjectModel({ ...input, benchmarks: [], feedback })).toMatchObject({
+      choice: models[1],
+      reasons: ["history", "unknownQuota"],
+    });
+    expect(recommendProjectModel({ ...input, category: "review", feedback }).mode).toBe("fixed");
+  });
+});

@@ -1,4 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { ProjectPlanning } from "./ProjectPlanning";
+import { ProjectMemory } from "./ProjectMemory";
+import { ProjectHome, ProjectBoard, ProjectDirectory } from "./ProjectDashboard";
 import { textDirection } from "~/textDirection";
 import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -1059,6 +1063,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const connected = useEnvironmentConnected(isOverview ? environmentId : null);
   const [showSettled, setShowSettled] = useState(false);
   const [showContext, setShowContext] = useState(false);
+  const [section, setSection] = useState("home");
   useOpenThreadFamily(threadRef, true);
   const familyReadState = threadFamilyRead(
     useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
@@ -1177,6 +1182,23 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         {showContext && cwd ? (
           <ProjectContext key={cwd} cwd={cwd} branch={currentThread.branch} threadRef={threadRef} />
         ) : null}
+        <div className="shrink-0 overflow-x-auto border-b border-border/60 px-2 py-1.5">
+          <ToggleGroup
+            className="max-w-full flex-wrap"
+            aria-label={gt`Overview`}
+            value={[section]}
+            onValueChange={(value) => {
+              if (value[0]) setSection(value[0]);
+            }}
+          >
+            <Toggle value="home">{gt`Home`}</Toggle>
+            <Toggle value="tasks">{gt`Board`}</Toggle>
+            <Toggle value="list">{gt`List`}</Toggle>
+            <Toggle value="plan">{gt`Plan`}</Toggle>
+            {cwd ? <Toggle value="memory">{gt`Memory`}</Toggle> : null}
+            <Toggle value="projects">{gt`Projects`}</Toggle>
+          </ToggleGroup>
+        </div>
       </>
     ) : null;
   const sync =
@@ -1185,7 +1207,27 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         {connected ? m(msg("Syncing threads...")) : gt`Reconnecting…`}
       </p>
     ) : null;
-  if (overview.rows.length === 0) {
+  const tasks = {
+    rows: overview.rows,
+    renderTask: (row: ThreadSubagentOverviewRow) => <SubagentRowItem key={row.key} row={row} />,
+  };
+  const tools = !isOverview ? null : section === "home" ? (
+    <ProjectHome
+      {...tasks}
+      threadRef={threadRef}
+      title={currentProject?.title ?? currentThread?.title ?? ""}
+      open={setSection}
+    />
+  ) : section === "tasks" ? (
+    <ProjectBoard {...tasks} />
+  ) : section === "projects" ? (
+    <ProjectDirectory threadRef={threadRef} />
+  ) : section === "plan" ? (
+    <ProjectPlanning threadRef={threadRef} />
+  ) : section === "memory" && cwd ? (
+    <ProjectMemory key={cwd} cwd={cwd} threadRef={threadRef} {...tasks} />
+  ) : null;
+  if (overview.rows.length === 0 && !tools) {
     const loadingEmpty =
       familyReadState === "pending" ||
       (familyReadState !== "failed" &&
@@ -1280,71 +1322,87 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
           {summary}
           {sync}
-          <ScrollArea scrollFade className="min-h-0 flex-1">
+          {tools ? (
             <div
-              ref={(node) =>
-                setScrollElement(
-                  node?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null,
-                )
-              }
-              className="flex flex-col p-1.5"
+              key={section}
+              className={cn(
+                "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+                section !== "memory" && "p-3",
+              )}
             >
-              {/* A long-running thread keeps every agent it ever started; only the rows in view
-                are mounted. */}
-              <LegendList<ThreadSubagentOverviewRow | SectionHeader>
-                role="list"
-                aria-label={isOverview ? gt`Tasks` : gt`Subagents`}
-                scrollElement={scrollElement}
-                data={isOverview ? groupedTasks(overview.rows, showSettled) : overview.rows}
-                keyExtractor={(row) => row.key}
-                renderItem={({ item }) =>
-                  "section" in item ? (
-                    <TaskHeading
-                      header={item}
-                      showSettled={showSettled}
-                      onToggle={() => setShowSettled(!showSettled)}
-                    />
-                  ) : (
-                    <SubagentRowItem row={item} />
-                  )
-                }
-                estimatedItemSize={isOverview ? 64 : 48}
-                drawDistance={480}
-              />
-              {familyReadState === "failed" ? (
-                <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
-                  <span className="min-w-0 truncate">
-                    <T>Could not load subagents</T>
-                  </span>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
-                  >
-                    <T>Retry</T>
-                  </Button>
-                </div>
-              ) : null}
+              {tools}
             </div>
-          </ScrollArea>
+          ) : (
+            <>
+              <ScrollArea scrollFade className="min-h-0 flex-1">
+                <div
+                  ref={(node) =>
+                    setScrollElement(
+                      node?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null,
+                    )
+                  }
+                  className="flex flex-col p-1.5"
+                >
+                  {/* A long-running thread keeps every agent it ever started; only the rows in view
+                are mounted. */}
+                  <LegendList<ThreadSubagentOverviewRow | SectionHeader>
+                    role="list"
+                    aria-label={isOverview ? gt`Tasks` : gt`Subagents`}
+                    scrollElement={scrollElement}
+                    data={isOverview ? groupedTasks(overview.rows, showSettled) : overview.rows}
+                    keyExtractor={(row) => row.key}
+                    renderItem={({ item }) =>
+                      "section" in item ? (
+                        <TaskHeading
+                          header={item}
+                          showSettled={showSettled}
+                          onToggle={() => setShowSettled(!showSettled)}
+                        />
+                      ) : (
+                        <SubagentRowItem row={item} />
+                      )
+                    }
+                    estimatedItemSize={isOverview ? 64 : 48}
+                    drawDistance={480}
+                  />
+                  {familyReadState === "failed" ? (
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
+                      <span className="min-w-0 truncate">
+                        <T>Could not load subagents</T>
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() =>
+                          threadFamilies.refresh(appAtomRegistry, environmentId, threadId)
+                        }
+                      >
+                        <T>Retry</T>
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              </ScrollArea>
 
-          <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
-            <span className="min-w-0 truncate tabular-nums">
-              {!isOverview ? (
-                <>
-                  {summarizeSubagentStatuses(overview.statuses, m)}
-                  {" · "}
-                </>
-              ) : null}
-              {gt`${plural(
-                { count: overview.totalCount },
-                {
-                  one: part`${{ count: overview.totalCount }} subagent`,
-                  other: part`${{ count: overview.totalCount }} subagents`,
-                },
-              )}`}
-            </span>
-          </footer>
+              <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
+                <span className="min-w-0 truncate tabular-nums">
+                  {!isOverview ? (
+                    <>
+                      {summarizeSubagentStatuses(overview.statuses, m)}
+                      {" · "}
+                    </>
+                  ) : null}
+                  {gt`${plural(
+                    { count: overview.totalCount },
+                    {
+                      one: part`${{ count: overview.totalCount }} subagent`,
+                      other: part`${{ count: overview.totalCount }} subagents`,
+                    },
+                  )}`}
+                </span>
+              </footer>
+            </>
+          )}
         </div>
       </PanelCtx>
     </TooltipProvider>
