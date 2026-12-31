@@ -5239,6 +5239,8 @@
   "97e259062514b692": [["left"], " % restante"],
   "b2623d5adf5b4887": [["label"], ": ", ["left"], " % restante"],
   "8e3bdf76bd97ef90": "Cuentas con sesión iniciada",
+  "e5e8ba5c8b18773d": ["Se restablece en ", ["duration"]],
+  "ed3d33ec5b19a162": ["+", ["percent"], " % en ", ["duration"]],
   "f6729ad1815600e9": ["+", ["percent"], " % en ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["De ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": queda un ", ["left"], " % entre ", ["accounts"], " cuentas"],

@@ -5748,6 +5748,8 @@
   "97e259062514b692": ["pozostało ", ["left"], "%"],
   "b2623d5adf5b4887": [["label"], ": pozostało ", ["left"], "%"],
   "8e3bdf76bd97ef90": "Zalogowane konta",
+  "e5e8ba5c8b18773d": ["Reset za ", ["duration"]],
+  "ed3d33ec5b19a162": ["+", ["percent"], "% w ", ["duration"]],
   "f6729ad1815600e9": ["+", ["percent"], "% w ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Źródła: ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": pozostało ", ["left"], "% na ", ["accounts"], " kontach"],

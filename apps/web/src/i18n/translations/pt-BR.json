@@ -5203,6 +5203,8 @@
   "97e259062514b692": [["left"], "% restante"],
   "b2623d5adf5b4887": [["label"], ": ", ["left"], "% restante"],
   "8e3bdf76bd97ef90": "Contas conectadas",
+  "e5e8ba5c8b18773d": ["Renova em ", ["duration"]],
+  "ed3d33ec5b19a162": ["+", ["percent"], "% em ", ["duration"]],
   "f6729ad1815600e9": ["+", ["percent"], "% em ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["De ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["left"], "% restante em ", ["accounts"], " contas"],

@@ -26,14 +26,13 @@ import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope } from "../../state/session";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { cn } from "../../lib/utils";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -503,7 +502,6 @@ function LimitRow({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { window, pool, left, displayed, pace, timeLeft, next } = reading;
   const accounts = pool?.members.length ?? 1;
   const from = member ? poolSources({ members: [member] }) : pool && poolSources(pool);
@@ -513,24 +511,21 @@ function LimitRow({
   const sourceLabels = from
     ? [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])]
     : [];
-  const resetsAt = "members" in window ? next?.member.window.resetsAt : window.resetsAt;
-  const resetAt = resetsAt ? Date.parse(resetsAt) : Number.NaN;
-  const reset =
-    resetsAt && resetAt > now
-      ? {
-          duration: formatDuration(resetAt - now, m),
-          time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
-        }
+  const ownWindow = member?.window ?? ("members" in window ? window.members[0]?.window : window);
+  const single = accounts === 1 && ownWindow ? ownWindow : null;
+  const resetAt = single?.resetsAt ? Date.parse(single.resetsAt) : Number.NaN;
+  const resetLine = single
+    ? resetAt > now
+      ? gt`Resets in ${{ duration: formatDuration(resetAt - now, m) }}`
+      : formatResetsIn(single, now, m)
+    : next
+      ? gt`+${{ percent: next.restoresPercent }}% in ${{ duration: formatDuration(next.at - now, m) }}`
       : null;
   const timing = [
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,
-    reset
-      ? accounts > 1 && next
-        ? gt`+${{ percent: next.restoresPercent }}% in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-        : gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-      : null,
+    resetLine,
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
   ].filter((detail) => detail !== null);
   const account = identity || accountLabel;
@@ -543,15 +538,6 @@ function LimitRow({
       ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
       : gt`${{ label: window.label }}: ${{ left }}% left`;
   const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
-  const ownWindow = member?.window ?? ("members" in window ? window.members[0]?.window : window);
-  const single = accounts === 1 && ownWindow ? ownWindow : null;
-  const resetLine = single
-    ? reset
-      ? gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-      : formatResetsIn(single, now, m)
-    : reset && next
-      ? gt`+${{ percent: next.restoresPercent }}% in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-      : null;
   const forecast = single && weeklyForecast(single, now);
   return (
     <Tooltip>

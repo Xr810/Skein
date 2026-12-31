@@ -4348,6 +4348,8 @@
   "97e259062514b692": ["剩余 ", ["left"], "%"],
   "b2623d5adf5b4887": [["label"], "：剩余 ", ["left"], "%"],
   "8e3bdf76bd97ef90": "已登录的账号",
+  "e5e8ba5c8b18773d": [["duration"], " 后重置"],
+  "ed3d33ec5b19a162": [["duration"], "后 +", ["percent"], "%"],
   "f6729ad1815600e9": [["duration"], "后 +", ["percent"], "% · ", ["time"]],
   "cc79e9adf707d227": ["来自 ", ["sources"]],
   "bdcef6cf8a531442": [["label"], "：", ["accounts"], " 个账号共剩余 ", ["left"], "%"],

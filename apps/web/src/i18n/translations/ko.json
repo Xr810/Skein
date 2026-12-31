@@ -4551,6 +4551,8 @@
   "97e259062514b692": [["left"], "% 남음"],
   "b2623d5adf5b4887": [["label"], ": ", ["left"], "% 남음"],
   "8e3bdf76bd97ef90": "로그인된 계정",
+  "e5e8ba5c8b18773d": [["duration"], " 후 초기화"],
+  "ed3d33ec5b19a162": [["duration"], " 후 +", ["percent"], "%"],
   "f6729ad1815600e9": [["duration"], " 후 +", ["percent"], "% · ", ["time"]],
   "cc79e9adf707d227": ["출처: ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": 계정 ", ["accounts"], "개에서 ", ["left"], "% 남음"],

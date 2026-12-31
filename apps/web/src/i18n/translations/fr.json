@@ -5270,6 +5270,8 @@
   "97e259062514b692": [["left"], " % restant"],
   "b2623d5adf5b4887": [["label"], " : ", ["left"], " % restant"],
   "8e3bdf76bd97ef90": "Comptes connectés",
+  "e5e8ba5c8b18773d": ["Réinitialisation dans ", ["duration"]],
+  "ed3d33ec5b19a162": ["+", ["percent"], " % dans ", ["duration"]],
   "f6729ad1815600e9": ["+", ["percent"], " % dans ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Depuis ", ["sources"]],
   "bdcef6cf8a531442": [["label"], " : ", ["left"], " % restants sur ", ["accounts"], " comptes"],
