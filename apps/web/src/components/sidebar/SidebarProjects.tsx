@@ -6,8 +6,8 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, FolderIcon } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRightIcon } from "lucide-react";
+import { useState, type RefObject } from "react";
 import { useQuietThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useEnvironmentLookups } from "../CommandPaletteLookups";
@@ -18,7 +18,7 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Dialog, DialogPopup, DialogTitle, DialogHeader, DialogPanel } from "../ui/dialog";
 
 type Props = {
   groups: readonly SidebarProjectSnapshot[];
@@ -31,29 +31,29 @@ type Props = {
   ) => void;
 };
 
-export function SidebarProjects(props: Props) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
+export function SidebarProjects({
+  onClose,
+  triggerRef,
+  ...props
+}: Props & { onClose: () => void; triggerRef: RefObject<HTMLButtonElement | null> }) {
   return (
-    <div className="px-2 pb-1">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger render={<Button variant="ghost-muted" size="sm" />}>
-          <FolderIcon aria-hidden />
-          {gt`Projects`}
-        </PopoverTrigger>
-        <PopoverPopup side="right" align="start" width="md">
-          {open ? (
-            <ProjectDirectory
-              {...props}
-              onOpen={(thread) => {
-                setOpen(false);
-                props.onOpen(thread);
-              }}
-            />
-          ) : null}
-        </PopoverPopup>
-      </Popover>
-    </div>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup finalFocus={triggerRef}>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Project overview</T>
+          </DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <ProjectDirectory {...props} />
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
   );
 }
 

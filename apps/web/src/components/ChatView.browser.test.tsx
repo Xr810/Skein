@@ -1558,7 +1558,11 @@ it("pins project files and previews results alongside their source discussion", 
       }),
   );
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
-  await page.getByRole("button", { name: "Projects", exact: true }).first().click();
+  await expect
+    .element(page.getByRole("button", { name: "Projects", exact: true }))
+    .not.toBeInTheDocument();
+  await page.getByRole("combobox", { name: "Projects", exact: true }).click();
+  await page.getByRole("button", { name: "Project overview", exact: true }).click();
   const search = page.getByRole("textbox", { name: "Search projects or environments" });
   const currentProject = page.getByRole("button", { name: /Current project/ });
   await expect.element(currentProject).toBeVisible();

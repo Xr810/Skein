@@ -80,6 +80,7 @@ export interface SidebarProjectScopeMenuProps {
   readonly onToggleProjectScopeKey: (key: string) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
+  readonly onOpenDirectory: (() => void) | undefined;
 }
 
 /**
@@ -102,6 +103,7 @@ export function SidebarProjectScopeMenu({
   onToggleProjectScopeKey,
   onOpenProjectSettings,
   onOpenAddProject,
+  onOpenDirectory,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
   const selected = environments.filter(
@@ -481,6 +483,22 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
+        {onOpenDirectory ? (
+          <div className="border-t p-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                combobox.clearHighlight();
+                dispatchMenu({ type: "open-changed", open: false });
+                onOpenDirectory();
+              }}
+            >
+              <FolderIcon aria-hidden />
+              <T>Project overview</T>
+            </Button>
+          </div>
+        ) : null}
         {showEnvironmentFilter ? (
           <SidebarEnvironmentFilter
             label={environmentLabel}

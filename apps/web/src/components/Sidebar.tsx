@@ -1191,6 +1191,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
+  const [projectDirectoryOpen, setProjectDirectoryOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
@@ -3874,6 +3875,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               projectScope={
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}
+                  onOpenDirectory={
+                    projectGroups.some((group) => !group.isScratch)
+                      ? () => setProjectDirectoryOpen(true)
+                      : undefined
+                  }
                   environments={environments}
                   excludedEnvironmentIds={excludedEnvironmentIds}
                   onChangeEnvironmentFilter={changeEnvironmentFilter}
@@ -3905,11 +3911,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
-            {!isSearchingThreads && projectGroups.some((group) => !group.isScratch) ? (
+            {projectDirectoryOpen ? (
               <SidebarProjects
                 groups={projectGroups}
                 threadRef={routeThreadRef}
-                onOpen={openProjectMainChat}
+                onClose={() => setProjectDirectoryOpen(false)}
+                triggerRef={projectScopeTriggerRef}
+                onOpen={(thread) => {
+                  setProjectDirectoryOpen(false);
+                  openProjectMainChat(thread);
+                }}
                 onContextMenu={handleProjectFolderContextMenu}
               />
             ) : null}
