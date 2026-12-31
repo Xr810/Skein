@@ -1,9 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import {
-  type HostStorageSummary,
-  percentOf,
-  summarizeHostStorage,
-} from "@t3tools/client-runtime/host-storage";
+import { percentOf } from "@t3tools/client-runtime/host-storage";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   HostPressureLevel,
@@ -12,14 +8,18 @@ import type {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
-import { use, useState, useSyncExternalStore } from "react";
+import { RefreshCwIcon } from "lucide-react";
+import { type ReactNode, use, useState, useSyncExternalStore } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
+import { cn } from "../../lib/utils";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
+import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
+import type { UsageTone } from "./ThreadDetailsUsage";
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
@@ -37,125 +37,83 @@ function readDocumentVisible(): boolean {
 
 const readServerDocumentVisible = () => true;
 
-const toneOf = (level: HostPressureLevel | undefined): UsageTone =>
-  level === "severe" ? "error" : level === "elevated" ? "warning" : null;
-
 function loadTone(utilization: number | null, pressure: HostPressureLevel | undefined): UsageTone {
   if (pressure === "severe" || (utilization !== null && utilization >= 0.9)) return "error";
   if (pressure === "elevated" || (utilization !== null && utilization >= 0.8)) return "warning";
   return null;
 }
 
-function DiskTooltip({
-  storage,
-  diskPressure,
-  pressureFreeBytes,
+function MachineLoadRow({
+  label,
+  fill,
+  tone,
+  value,
+  tooltip,
+  action,
 }: {
-  readonly storage: HostStorageSummary;
-  readonly diskPressure: HostPressureLevel | undefined;
-  readonly pressureFreeBytes: number | null | undefined;
+  readonly label: string;
+  readonly fill: number | null;
+  readonly tone: UsageTone;
+  readonly value: string;
+  readonly tooltip: ReactNode;
+  readonly action?: ReactNode;
 }) {
   const gt = useGT();
-  const primaryFree = formatBytes(storage.primary.freeBytes);
-  const primaryTotal = formatBytes(storage.primary.totalBytes);
-  const diskCount = storage.disks.length;
-  const hasWarning = diskPressure === "severe" || diskPressure === "elevated";
-  const warningFreeBytes =
-    storage.primarySource === "t3"
-      ? pressureFreeBytes != null
-        ? Math.min(storage.primary.freeBytes, pressureFreeBytes)
-        : storage.primary.freeBytes
-      : (pressureFreeBytes ?? null);
-  const warningFree = warningFreeBytes === null ? null : formatBytes(warningFreeBytes);
-  const singleDiskMatchesGauge =
-    diskCount === 1 &&
-    (storage.primarySource === "disks" ||
-      (storage.disks[0]!.totalBytes === storage.primary.totalBytes &&
-        storage.disks[0]!.freeBytes === storage.primary.freeBytes));
-  const showDiskBreakdown = diskCount > 1 || (diskCount === 1 && !singleDiskMatchesGauge);
-
-  let summaryHeadline: string;
-  let summaryDetail: string;
-  if (diskCount > 1 && storage.combined !== null) {
-    const totalUsed = formatBytes(storage.combined.usedBytes);
-    const totalCapacity = formatBytes(storage.combined.totalBytes);
-    const totalFree = formatBytes(storage.combined.freeBytes);
-    summaryHeadline = gt`${{ free: totalFree }} free across ${plural(
-      { count: diskCount },
-      {
-        one: part`${{ count: diskCount }} disk`,
-        other: part`${{ count: diskCount }} disks`,
-      },
-    )}`;
-    summaryDetail = gt`${{ used: totalUsed }} / ${{ total: totalCapacity }} used (${{ percent: storage.combined.usedPercent }}%)`;
-  } else if (singleDiskMatchesGauge) {
-    summaryHeadline = gt`${{ free: primaryFree }} free of ${{ total: primaryTotal }}`;
-    summaryDetail = gt`${{ percent: storage.primary.usedPercent }}% used · 1 disk · ${{ name: storage.disks[0]!.displayName }}`;
-  } else {
-    summaryHeadline = gt`${{ free: primaryFree }} free of ${{ total: primaryTotal }}`;
-    summaryDetail = gt`${{ percent: storage.primary.usedPercent }}% used`;
-  }
-
   return (
-    <>
-      {diskPressure === "severe" ? (
-        <>
-          <span className="text-error-foreground">
-            {warningFree !== null
-              ? gt`Almost out of disk space · ${{ free: warningFree }} free`
-              : gt`Almost out of disk space`}
+    <div className="grid min-w-0 grid-cols-[fit-content(45%)_auto_minmax(0,1fr)] items-center gap-x-1">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <div
+              role="img"
+              tabIndex={0}
+              aria-label={gt`${{ label }}: ${{ value }}`}
+              className="relative col-span-full row-start-1 grid min-h-8 grid-cols-subgrid items-center overflow-hidden rounded-md bg-foreground/5 px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:outline"
+            />
+          }
+        >
+          {fill !== null ? (
+            <span
+              aria-hidden
+              className={cn(
+                "absolute inset-y-0 start-0 forced-colors:bg-[Highlight]",
+                tone === "error"
+                  ? "bg-error/25"
+                  : tone === "warning"
+                    ? "bg-warning/25"
+                    : "bg-foreground/10",
+              )}
+              style={{ width: `${fill}%` }}
+            />
+          ) : null}
+          <span className="relative wrap-anywhere text-foreground/80">{label}</span>
+          <span
+            className={cn(
+              "relative col-start-3 text-end font-medium text-balance wrap-anywhere tabular-nums",
+              tone === "error"
+                ? "text-error-foreground"
+                : tone === "warning"
+                  ? "text-warning-foreground"
+                  : fill === null && "text-muted-foreground",
+            )}
+          >
+            {value}
           </span>
-          <span className="text-muted-foreground">
-            {gt`Agents fail once the disk is full. Free space or remove unused worktrees.`}
-          </span>
-        </>
-      ) : diskPressure === "elevated" ? (
-        <span className="text-warning-foreground">
-          {warningFree !== null
-            ? gt`Running low on disk space · ${{ free: warningFree }} free`
-            : gt`Running low on disk space`}
-        </span>
-      ) : null}
-      <div
-        className={
-          hasWarning
-            ? "mt-1.5 flex flex-col gap-0.5 border-t border-border/60 pt-1.5"
-            : "flex flex-col gap-0.5"
-        }
-      >
-        <span className="text-foreground">{summaryHeadline}</span>
-        <span className="text-muted-foreground">{summaryDetail}</span>
-      </div>
-      {showDiskBreakdown ? (
-        <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 gap-y-0.5 border-t border-border/60 pt-1.5 tabular-nums">
-          {storage.disks.map((disk) => (
-            <div key={disk.mount} className="col-span-3 grid grid-cols-subgrid items-baseline">
-              <span className="flex min-w-0 items-baseline gap-1.5">
-                <span
-                  dir={disk.displayName === disk.mount ? "ltr" : "auto"}
-                  className="truncate text-foreground"
-                >
-                  {disk.displayName}
-                </span>
-                {disk.isT3Storage ? (
-                  <span className="shrink-0 text-3xs text-muted-foreground">T3</span>
-                ) : null}
-              </span>
-              <span className="whitespace-nowrap text-end text-foreground/80">
-                {`${formatBytes(disk.usedBytes)} / ${formatBytes(disk.totalBytes)}`}
-              </span>
-              <span className="whitespace-nowrap text-end text-muted-foreground">
-                {`${disk.usedPercent}%`}
-              </span>
-            </div>
-          ))}
+        </TooltipTrigger>
+        <TooltipPopup side="left" sideOffset={16}>
+          <div className="flex flex-col gap-0.5">{tooltip}</div>
+        </TooltipPopup>
+      </Tooltip>
+      {action ? (
+        <div className="relative col-start-2 row-start-1 opacity-0 group-hover/load:opacity-100 group-focus-within/load:opacity-100 pointer-coarse:opacity-100">
+          {action}
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
 
-/** CPU, memory and disk on the machine the thread runs on. */
+/** CPU and memory on the machine the thread runs on. */
 export function ThreadDetailsMachineLoad({
   environmentId,
   manual = false,
@@ -192,42 +150,38 @@ export function ThreadDetailsMachineLoad({
   const sample = result._tag === "Success" ? result.value : null;
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
-  const reload = manual ? (
-    <button
-      type="button"
-      className="ms-auto block px-2 text-2xs text-muted-foreground hover:text-foreground"
-      onClick={refresh}
-    >{gt`Refresh`}</button>
-  ) : null;
   if (!connected) return null;
-  if (sample === null) return result._tag === "Failure" ? reload : null;
-  if (sample === staleSample) return reload;
+  const reload = manual ? (
+    <Button variant="ghost-muted" size="icon-xs" aria-label={gt`Refresh`} onClick={refresh}>
+      <RefreshCwIcon aria-hidden />
+    </Button>
+  ) : null;
+  if (sample === null || sample === staleSample) {
+    return reload && (result._tag === "Failure" || sample !== null) ? (
+      <div className="flex justify-end px-2">{reload}</div>
+    ) : null;
+  }
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
-  const storage = summarizeHostStorage(snapshot);
   const cpuPercent = snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization);
   const memoryUtilization =
     snapshot.totalMemoryBytes > 0 ? usedMemory / snapshot.totalMemoryBytes : null;
-  const ioTone = toneOf(pressure?.io);
-  const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
       title={gt`Machine load`}
       showHeading={false}
-      data-thread-details-compact-rows
     >
-      <div className="grid grid-cols-[auto_minmax(1.5rem,1fr)_auto] gap-x-3 text-xs">
-        <UsageRow
+      <div className="group/load flex flex-col gap-2 px-1.5 py-1 text-xs">
+        <MachineLoadRow
           label={gt({ context: "machine load row label" })`CPU`}
+          action={reload}
           fill={cpuPercent}
           tone={loadTone(snapshot.cpuUtilization, pressure?.cpu)}
-          palette="load"
-          muted
           value={cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`}
           tooltip={
             <span className="text-foreground">
-              {toneOf(pressure?.cpu) === null
+              {pressure?.cpu === undefined || pressure.cpu === "none"
                 ? gt`${plural(
                     { count: snapshot.cpuCount },
                     {
@@ -239,12 +193,10 @@ export function ThreadDetailsMachineLoad({
             </span>
           }
         />
-        <UsageRow
+        <MachineLoadRow
           label={gt({ context: "machine load row label" })`Memory`}
           fill={memoryUtilization === null ? null : percentOf(memoryUtilization)}
           tone={loadTone(memoryUtilization, pressure?.memory)}
-          palette="load"
-          muted
           value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
           tooltip={
             <span className="text-foreground">
@@ -254,39 +206,7 @@ export function ThreadDetailsMachineLoad({
             </span>
           }
         />
-        {storage !== null ? (
-          <UsageRow
-            label={gt({ context: "machine load row label" })`Disk`}
-            fill={storage.primary.usedPercent}
-            tone={toneOf(pressure?.disk)}
-            muted
-            value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
-            ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
-            tooltip={
-              <DiskTooltip
-                storage={storage}
-                diskPressure={pressure?.disk}
-                pressureFreeBytes={pressure?.diskFreeBytes}
-              />
-            }
-          />
-        ) : null}
-        {ioTone !== null ? (
-          <UsageRow
-            label={gt({ context: "machine load row label" })`Disk I/O`}
-            fill={null}
-            tone={ioTone}
-            value={
-              ioTone === "error"
-                ? gt({ context: "disk I/O wait time" })`High wait time`
-                : gt({ context: "disk I/O wait time" })`Elevated wait time`
-            }
-            description={[ioDetail]}
-            tooltip={ioDetail}
-          />
-        ) : null}
       </div>
-      {reload}
     </ThreadDetailsSection>
   );
 }

@@ -578,18 +578,12 @@ function LimitRow({
 }
 
 const rowColors = {
-  default: {
-    error: { bar: "bg-error", value: "text-error-foreground" },
-    warning: { bar: "bg-warning", value: "text-warning-foreground" },
-  },
-  load: {
-    error: { bar: "bg-red-500", value: "text-red-700 dark:text-red-400" },
-    warning: { bar: "bg-orange-500", value: "text-orange-700 dark:text-orange-400" },
-  },
+  error: { bar: "bg-error", value: "text-error-foreground" },
+  warning: { bar: "bg-warning", value: "text-warning-foreground" },
 };
 
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
-export function UsageRow({
+function UsageRow({
   label,
   fill,
   tone,
@@ -597,8 +591,6 @@ export function UsageRow({
   ariaValue = value,
   description = [],
   tooltip,
-  palette = "default",
-  muted = false,
   opensUsage = false,
 }: {
   readonly label: string;
@@ -610,12 +602,10 @@ export function UsageRow({
   /** Tooltip details a screen reader reads after the value, as part of the row's name. */
   readonly description?: readonly string[];
   readonly tooltip: ReactNode;
-  readonly palette?: keyof typeof rowColors;
-  readonly muted?: boolean;
   readonly opensUsage?: boolean;
 }) {
   const gt = useGT();
-  const colors = tone === null ? null : rowColors[palette][tone];
+  const colors = tone === null ? null : rowColors[tone];
   // A description is only read on focus, so NVDA browse mode would skip these details.
   const rowProps = {
     "aria-label": [gt`${{ label }}: ${{ value: ariaValue }}`, ...description].join(". "),
@@ -648,7 +638,7 @@ export function UsageRow({
                 className={cn(
                   "absolute inset-y-0 left-0 rounded-full",
                   "forced-colors:bg-[Highlight]",
-                  colors?.bar ?? (muted ? "bg-muted-foreground" : "bg-foreground/80"),
+                  colors?.bar ?? "bg-foreground/80",
                 )}
                 style={{ width: `max(${fill}%, 6px)` }}
               />
