@@ -267,7 +267,7 @@ export function ThreadDetailsUsage({
                 </span>
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <div className="flex flex-col gap-1 pt-0.5 pb-1.5">
+                <div className="flex flex-col gap-1 py-0.5">
                   {count > 1 ? (
                     <span className="px-2 text-muted-foreground">
                       {m(
