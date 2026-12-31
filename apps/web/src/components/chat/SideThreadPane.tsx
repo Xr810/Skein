@@ -68,6 +68,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 export function SubagentPaneHeader(props: {
   readonly title: string;
   readonly leading?: ReactNode;
+  readonly status?: ReactNode;
   readonly trailing?: ReactNode;
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?: (() => void) | undefined;
@@ -75,7 +76,7 @@ export function SubagentPaneHeader(props: {
 }) {
   const gt = useGT();
   return (
-    <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2">
+    <div className="flex min-h-9 shrink-0 items-center gap-1.5 border-b border-border/60 py-1.5 pr-1.5 pl-2">
       {props.onBackToSubagents ? (
         <SharedTooltipTrigger
           render={
@@ -93,12 +94,15 @@ export function SubagentPaneHeader(props: {
         />
       ) : null}
       {props.leading}
-      <h2
-        className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
-        dir={textDirection(props.title)}
-      >
-        {props.title}
-      </h2>
+      <div className="min-w-0 flex-1">
+        <h2
+          className="truncate text-xs font-medium text-foreground"
+          dir={textDirection(props.title)}
+        >
+          {props.title}
+        </h2>
+        {props.status}
+      </div>
       {props.trailing}
       {props.onOpenInMainView ? (
         <SharedTooltipTrigger
@@ -418,7 +422,7 @@ export default function SideThreadPane(props: {
         <SubagentPaneHeader
           title={title}
           onBackToSubagents={props.onBackToSubagents}
-          onOpenInMainView={thread !== null ? props.onOpenInMainView : undefined}
+          onOpenInMainView={renderState === "ready" ? props.onOpenInMainView : undefined}
           onClose={props.onClose}
           leading={
             <ThreadRelationshipIcon
@@ -427,61 +431,59 @@ export default function SideThreadPane(props: {
               status={subagentStatus}
             />
           }
-          trailing={
-            <>
-              {subagentStatus !== null ? (
-                <span className="flex shrink-0 items-center gap-1 text-2xs tabular-nums text-muted-foreground">
-                  <span
-                    className={
-                      subagentRunning
-                        ? "text-info"
-                        : subagentStatus === "failed"
-                          ? "text-destructive"
-                          : undefined
-                    }
-                  >
-                    {threadRelationshipStatusLabel(subagentStatus, m)}
-                  </span>
-                  {showSubagentElapsed && subagentTiming !== null ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <AgentElapsed agent={subagentTiming} compact />
-                    </>
-                  ) : null}
+          status={
+            subagentStatus !== null ? (
+              <span className="flex items-center gap-1 text-2xs tabular-nums text-muted-foreground">
+                <span
+                  className={
+                    subagentRunning
+                      ? "text-info"
+                      : subagentStatus === "failed"
+                        ? "text-destructive"
+                        : undefined
+                  }
+                >
+                  {threadRelationshipStatusLabel(subagentStatus, m)}
                 </span>
-              ) : null}
-              {stopTarget !== null ? (
-                <SharedTooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      aria-label={
-                        stopTarget.kind === "workflow"
-                          ? gt`Stop entire workflow`
-                          : gt`Stop subagent`
-                      }
-                      disabled={stopping}
-                      onClick={() => void stopSubagent()}
-                    >
-                      {stopping ? (
-                        <Spinner size="xs" />
-                      ) : (
-                        <SquareIcon className="size-3 fill-current text-destructive" />
-                      )}
-                    </Button>
-                  }
-                  label={
-                    stopTarget.kind === "workflow" ? (
-                      <T>Stop entire workflow</T>
+                {showSubagentElapsed && subagentTiming !== null ? (
+                  <>
+                    <span aria-hidden>·</span>
+                    <AgentElapsed agent={subagentTiming} compact />
+                  </>
+                ) : null}
+              </span>
+            ) : null
+          }
+          trailing={
+            stopTarget !== null ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={
+                      stopTarget.kind === "workflow" ? gt`Stop entire workflow` : gt`Stop subagent`
+                    }
+                    disabled={stopping}
+                    onClick={() => void stopSubagent()}
+                  >
+                    {stopping ? (
+                      <Spinner size="xs" />
                     ) : (
-                      <T>Stop subagent</T>
-                    )
-                  }
-                  side="bottom"
-                />
-              ) : null}
-            </>
+                      <SquareIcon className="size-3 fill-current text-destructive" />
+                    )}
+                  </Button>
+                }
+                label={
+                  stopTarget.kind === "workflow" ? (
+                    <T>Stop entire workflow</T>
+                  ) : (
+                    <T>Stop subagent</T>
+                  )
+                }
+                side="bottom"
+              />
+            ) : null
           }
         />
       )}
@@ -497,8 +499,11 @@ export default function SideThreadPane(props: {
         <p className="p-3 text-xs text-muted-foreground">
           <T>Could not load this thread</T>
         </p>
-      ) : (renderState === "loading" || renderState === "failed") &&
-        thread === null ? null : poppedOut ? (
+      ) : (renderState === "loading" || renderState === "failed") && thread === null ? (
+        <div className="grid flex-1 place-items-center">
+          <Spinner size="sm" />
+        </div>
+      ) : poppedOut ? (
         <PoppedOutThreadState threadRef={threadRef} />
       ) : (
         <BackgroundThreadContext value>

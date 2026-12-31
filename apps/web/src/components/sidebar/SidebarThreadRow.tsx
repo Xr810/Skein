@@ -33,7 +33,7 @@ import {
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
@@ -923,6 +923,7 @@ type SidebarThreadRowProps = {
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
   project: EnvironmentProject | null;
+  projectMainChatId?: ThreadId | undefined;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
   projectDisplayName: string | null;
@@ -1659,18 +1660,33 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     switch (token.id) {
       case "projectIcon":
         return projectFavicon;
-      case "projectName":
-        return props.projectDisplayName ? (
-          <span
-            className={cn(
-              "truncate font-normal text-secondary-label text-xs",
-              sidebarRowItemFlexClassName(token, titleStretches),
-            )}
-            dir={textDirection(props.projectDisplayName)}
+      case "projectName": {
+        if (!props.projectDisplayName) return null;
+        const className = cn(
+          "truncate font-normal text-secondary-label text-xs",
+          sidebarRowItemFlexClassName(token, titleStretches),
+        );
+        const dir = textDirection(props.projectDisplayName);
+        const mainId = props.projectMainChatId;
+        return mainId && mainId !== thread.id ? (
+          <button
+            type="button"
+            data-sidebar-action-for={threadKey}
+            className={cn(className, "cursor-pointer text-start hover:underline")}
+            dir={dir}
+            onClick={(event) => {
+              event.stopPropagation();
+              onThreadActivate(scopeThreadRef(thread.environmentId, mainId));
+            }}
           >
             {props.projectDisplayName}
+          </button>
+        ) : (
+          <span className={className} dir={dir}>
+            {props.projectDisplayName}
           </span>
-        ) : null;
+        );
+      }
       case "environment":
         if (props.environmentLabel === null) return null;
         return token.form === "compact" ? (

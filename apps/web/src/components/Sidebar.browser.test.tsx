@@ -1818,17 +1818,30 @@ it("keeps the pinned main chat and project name together in the default sidebar"
       id: ThreadId.make("main-chat-coordinator"),
       pinnedAt: local.createdAt,
     },
+    threadShell(local.id, 2),
   ]);
   vi.mocked(useThreadRouteTarget).mockReturnValue(null);
   await using screen = await render(
     <SidebarProvider>
       <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
     </SidebarProvider>,
+    { router: "/local/thread-2" },
   );
   const rows = screen.container.querySelectorAll("[data-thread-item]");
-  expect(rows).toHaveLength(1);
+  expect(rows).toHaveLength(2);
   expect(rows[0]?.textContent).toContain("coordinator");
   expect(rows[0]?.textContent).toContain("Thread 1");
+  const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+  await screen.getByRole("button", { name: "coordinator", exact: true }).click();
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: expect.objectContaining({
+        environmentId: local.environmentId,
+        threadId: "main-chat-coordinator",
+      }),
+    }),
+  );
 });
 
 describe("boring sidebar", () => {

@@ -239,6 +239,8 @@ function run(
 export interface FakeThread {
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
+  readonly delegatedSubagentOf?: ThreadId;
+  readonly latestVisibleMessage?: OrchestrationV2ThreadShell["latestVisibleMessage"];
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
@@ -290,7 +292,8 @@ export function threadWithHistory(
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
 }
 
-const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
+const parentOf = (thread: FakeThread) =>
+  thread.sideChatOf ?? thread.providerSubagentOf ?? thread.delegatedSubagentOf;
 
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
@@ -313,18 +316,23 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
       parentThreadId: parentOf(thread) ?? null,
-      relationshipToParent: thread.providerSubagentOf ? "subagent" : null,
+      relationshipToParent:
+        thread.providerSubagentOf || thread.delegatedSubagentOf ? "subagent" : null,
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
-    createdBy: thread.providerSubagentOf ? "agent" : "user",
-    creationSource: thread.providerSubagentOf ? "provider" : "web",
+    createdBy: thread.providerSubagentOf || thread.delegatedSubagentOf ? "agent" : "user",
+    creationSource: thread.providerSubagentOf
+      ? "provider"
+      : thread.delegatedSubagentOf
+        ? "mcp"
+        : "web",
     latestRunId: latest?.id ?? null,
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",
     pendingRuntimeRequest: null,
-    latestVisibleMessage: null,
+    latestVisibleMessage: thread.latestVisibleMessage ?? null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
     itemCount: thread.items.length,

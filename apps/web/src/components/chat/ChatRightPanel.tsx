@@ -43,6 +43,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   } = props;
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
+    defaultWidth: tabs.projectOverview ? Math.round(window.innerWidth * 0.32) : undefined,
     widthStorageKey,
   });
   const previewState = useThreadPreviewState(threadRef);

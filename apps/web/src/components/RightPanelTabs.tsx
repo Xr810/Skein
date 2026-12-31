@@ -40,6 +40,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  BookOpen,
   Bot,
   CircleDotIcon,
   Smartphone,
@@ -63,6 +64,7 @@ import {
   type ReactNode,
   type Ref,
   type RefObject,
+  createContext,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -459,7 +461,7 @@ function RightPanelEmptyState(props: {
     ...(props.onAddSubagents
       ? [
           {
-            label: props.projectOverview ? msg("Overview") : msg("Subagents"),
+            label: props.projectOverview ? msg("Discussions") : msg("Subagents"),
             description: msg("Watch and open subagents running for this thread."),
             icon: Bot,
             shortcut: "A",
@@ -684,7 +686,7 @@ function surfaceTitle(
     case "pull-requests":
       return resolve(msg("Linked items"));
     case "subagents":
-      if (overview) return resolve(msg("Overview")) + (pending ? ` (${pending})` : "");
+      if (overview) return resolve(msg("Discussions")) + (pending ? ` (${pending})` : "");
       return resolve(msg("Subagents"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
@@ -1296,10 +1298,27 @@ function RightPanelTab(
   );
 }
 
+export const ProjectPanelContext = createContext<{
+  section: string;
+  setSection: (section: string) => void;
+} | null>(null);
+
 export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const gt = useGT();
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
+  const discussionTab = props.projectOverview
+    ? props.surfaces.find((tab) => tab.kind === "subagents")
+    : undefined;
+  const [projectView, setProjectView] = useState({ scope: props.selectionScope, section: "list" });
+  const section = projectView.scope === props.selectionScope ? projectView.section : "list";
+  const setSection = (next: string) =>
+    setProjectView({ scope: props.selectionScope, section: next });
+  const openSection = (next: string) => {
+    if (!discussionTab) return;
+    setSection(next);
+    props.onActivate(discussionTab);
+  };
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
   const browserProfiles = useBrowserDefaults().profiles;
   const { resolvedTheme } = useTheme();
@@ -1435,7 +1454,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     ...(props.onAddSubagents
       ? [
           {
-            label: props.projectOverview ? msg("Overview") : msg("Subagents"),
+            label: props.projectOverview ? msg("Discussions") : msg("Subagents"),
             icon: Bot,
             shortcut: "A",
             available: props.subagentsAvailable === true,
@@ -1651,6 +1670,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         return;
       }
       setSelection(null);
+      if (surface.kind === "subagents" && props.projectOverview) setSection("list");
       props.onActivate(surface);
     },
   );
@@ -1801,7 +1821,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       key={surface.id}
                       surface={surface}
                       dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
-                      active={surface.id === props.activeSurfaceId}
+                      active={
+                        surface.id === props.activeSurfaceId &&
+                        !(surface === discussionTab && section === "memory")
+                      }
                       selected={selectedIds.includes(surface.id)}
                       tabListRef={tabListRef}
                       pending={props.pendingSurfaceIds.has(surface.id)}
@@ -1839,6 +1862,21 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                   );
                 })}
               </SortableTabList>
+              {discussionTab ? (
+                <Button
+                  size="xs"
+                  variant={
+                    focusedSurface === discussionTab && section === "memory"
+                      ? "secondary"
+                      : "ghost-muted"
+                  }
+                  aria-pressed={focusedSurface === discussionTab && section === "memory"}
+                  onClick={() => openSection("memory")}
+                >
+                  <BookOpen aria-hidden />
+                  {messages(msg("Context"))}
+                </Button>
+              ) : null}
               {props.open !== false && canAddSurface ? (
                 <Menu open={addSurfaceMenuOpen} onOpenChange={setAddSurfaceMenuOpen}>
                   <SharedTooltipTrigger
@@ -1871,6 +1909,14 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                     sideOffset={6}
                     onKeyDownCapture={handleAddSurfaceMenuKeyDown}
                   >
+                    {discussionTab ? (
+                      <>
+                        <MenuItem onClick={() => openSection("plan")}>{gt`Create plan`}</MenuItem>
+                        <MenuItem onClick={() => openSection("tasks")}>{gt`Task board`}</MenuItem>
+                        <MenuItem onClick={() => openSection("projects")}>{gt`Projects`}</MenuItem>
+                        <MenuItem onClick={() => openSection("home")}>{gt`Overview`}</MenuItem>
+                      </>
+                    ) : null}
                     {addSurfaceActions.map((action) => {
                       const Icon = action.icon;
                       if (action.label === "Browser" && action.available) {
@@ -2021,7 +2067,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />
         ) : (
-          props.children
+          <ProjectPanelContext value={props.projectOverview ? { section, setSection } : null}>
+            {props.children}
+          </ProjectPanelContext>
         )}
       </div>
     </PreviewPanelShell>

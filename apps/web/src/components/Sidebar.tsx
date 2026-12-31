@@ -685,6 +685,12 @@ function useSidebarThreads(input: {
     group.memberProjectRefs.some((ref) =>
       needsYouProjects.has(`${ref.environmentId}:${ref.projectId}`),
     );
+  const mainChatsByProject = new Map<string, EnvironmentThreadShell>();
+  for (const thread of partition.visibleThreads) {
+    if (isProjectMainChat(thread)) {
+      mainChatsByProject.set(`${thread.environmentId}:${thread.projectId}`, thread);
+    }
+  }
   const projectFolders =
     folderGroups === null
       ? null
@@ -701,7 +707,11 @@ function useSidebarThreads(input: {
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
-            mainChat: folder.threads.find(isProjectMainChat),
+            mainChat:
+              folder.threads.find(isProjectMainChat) ??
+              folder.group.memberProjectRefs
+                .map((ref) => mainChatsByProject.get(`${ref.environmentId}:${ref.projectId}`))
+                .find((thread) => thread !== undefined),
             collapsed,
             threads: listsAll
               ? folder.threads
@@ -763,6 +773,7 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
+    mainChatsByProject,
     needsYouThreads,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -1539,6 +1550,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfExpanded,
     toggleWorkingShelf,
     projectFolders,
+    mainChatsByProject,
     needsYouThreads,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
@@ -4200,6 +4212,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           project={
                             projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
+                          }
+                          projectMainChatId={
+                            mainChatsByProject.get(`${thread.environmentId}:${thread.projectId}`)
+                              ?.id
                           }
                           projectIconFallbacks={projectIconFallbacksByKey.get(
                             `${thread.environmentId}:${thread.projectId}`,

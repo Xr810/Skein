@@ -1488,6 +1488,70 @@ it("a confirmed sidebar rename shows the new title while the server is saving it
   );
 });
 
+it("keeps a delegated reply separate from the parent draft across the overview", async () => {
+  await page.viewport(1400, 900);
+  const parent = threadWithHistory("main-chat-project-render", 1);
+  const worker = {
+    ...threadWithHistory("worker", 1),
+    delegatedSubagentOf: parent.id,
+    latestVisibleMessage: {
+      id: MessageId.make("report"),
+      role: "assistant" as const,
+      text: "Layout checks passed. [View report](docs/report.md)",
+      updatedAt: DateTime.makeUnsafe("2026-03-18T00:00:00.000Z"),
+    },
+  };
+  const native = { ...threadWithHistory("native", 1), providerSubagentOf: parent.id };
+  const parentRef = scopeThreadRef(ENVIRONMENT_ID, parent.id);
+  using _environment = installFakeEnvironment([parent, worker, native], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("Parent draft");
+
+  const pane = page.getByTestId("side-thread-pane");
+  const editor = pane.getByTestId("composer-editor");
+  const search = page.getByRole("searchbox", { name: "Search discussions" });
+  await expect.element(search).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "docs/report.md" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Context", exact: true }).click();
+  await expect
+    .element(page.getByRole("searchbox", { name: "Search notes, tasks, models, status or date" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "Filter discussions" }).click();
+  await page.getByRole("menuitem", { name: "In progress" }).click();
+  await expect.element(page.getByText("No matching discussions")).toBeVisible();
+  await page.getByRole("button", { name: "Filter discussions" }).click();
+  await page.getByRole("menuitem", { name: "All", exact: true }).click();
+  await search.fill("worker");
+  await expect.element(page.getByText("Thread native", { exact: true })).not.toBeInTheDocument();
+  const row = page
+    .getByTestId("thread-subagents-panel")
+    .getByText("Thread worker", { exact: true });
+  await row.click();
+  await userEvent.click(editor);
+  await insertText("Worker reply");
+  await pane.getByRole("button", { name: "Back to subagents" }).click();
+  await expect.element(page.getByRole("searchbox", { name: "Search discussions" })).toBeVisible();
+
+  await expect.element(search).toHaveValue("worker");
+  await row.click();
+  await expect.element(editor).toHaveTextContent("Worker reply");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toEqual([
+      expect.objectContaining({ threadId: worker.id }),
+    ]),
+  );
+  expect(readComposerDraftPrompt(parentRef)).toBe("Parent draft");
+
+  act(() => useRightPanelStore.getState().openThread(parentRef, native.id));
+  await expect.element(pane.getByText("Runs on its own")).toBeInTheDocument();
+  await expect.element(editor).not.toBeInTheDocument();
+});
+
 it("/fork in an embedded side chat forks from its last completed response", async () => {
   await page.viewport(1400, 900);
   const parent = threadWithHistory("parent-fork", 1);

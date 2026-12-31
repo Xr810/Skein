@@ -15,6 +15,8 @@ import * as DateTime from "effect/DateTime";
 
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
+  projectDiscussionGroups,
+  discussionFiles,
   projectTaskSection,
   projectTaskDetail,
   deriveThreadSubagentsOverview,
@@ -391,6 +393,34 @@ describe("resolveSubagentStopTarget", () => {
 describe("deriveThreadSubagentsOverview", () => {
   const parentId = ThreadId.make("thread-1");
 
+  it("groups discussions in section order and searches within the selected section", () => {
+    const rows = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: {
+        runs: [activeRun],
+        subagents: [
+          subagent({ id: "a", title: "/root/check_docs", progress: "Parsing headings" }),
+          subagent({ id: "b", title: "Reviewer", status: "idle" }),
+          subagent({ id: "c", title: "Writer", status: "completed", result: "Updated headings" }),
+          subagent({ id: "d", title: "Editor" }),
+        ],
+      },
+      shells: [],
+    }).rows;
+    const [docs, editor, reviewer, writer] = rows;
+    expect(projectDiscussionGroups(rows, "  ", "all")).toEqual([
+      { section: "running", rows: [docs, editor] },
+      { section: "idle", rows: [reviewer, writer] },
+    ]);
+    expect(projectDiscussionGroups(rows, " Check DOCS ", "all")).toEqual([
+      { section: "running", rows: [docs] },
+    ]);
+    expect(projectDiscussionGroups(rows, "HEADINGS", "idle")).toEqual([
+      { section: "idle", rows: [writer] },
+    ]);
+    expect(projectDiscussionGroups(rows, "headings", "settled")).toEqual([]);
+  });
+
   it("keeps a reused task actionable and never reports its old reply as the new result", () => {
     const childThreadId = ThreadId.make("child");
     const latestRunStartedAt = at("2026-06-20T00:02:00.000Z");
@@ -422,23 +452,43 @@ describe("deriveThreadSubagentsOverview", () => {
         },
         shells: [{ ...shell, ...changes }],
       }).rows[0]!;
-    expect(
-      projectTaskSection(
-        task({
-          activityRunStatus: "waiting",
-          pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("request"),
-            kind: "command",
-            createdAt: latestRunStartedAt,
-          },
-        }),
-      ),
-    ).toBe("attention");
+    const attention = task({
+      activityRunStatus: "waiting",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("request"),
+        kind: "command",
+        createdAt: latestRunStartedAt,
+      },
+    });
+    expect(projectTaskSection(attention)).toBe("attention");
+    const resolved = task({ settledOverride: "settled", title: "Updated title" });
+    const running = task({
+      activityRunStatus: "running",
+      activityRunStartedAt: latestRunStartedAt,
+    });
+    expect(projectDiscussionGroups([resolved, running, attention], "worker", "all")).toEqual([
+      { section: "attention", rows: [attention] },
+      { section: "running", rows: [running] },
+      { section: "settled", rows: [resolved] },
+    ]);
+    expect(projectDiscussionGroups([resolved, running], "Old reply", "all")).toEqual([]);
     expect(projectTaskSection(task({}))).toBe("syncing");
     expect(
       projectTaskSection({ ...task({ settledOverride: "settled" }), status: "interrupted" }),
     ).toBe("stopped");
     expect(projectTaskDetail(task({}))).toBeNull();
+    const linked = {
+      id: MessageId.make("files"),
+      role: "assistant" as const,
+      text: "[report](/repo/docs/report.md) [again](docs/report.md) [external](https://example.org/a.md) [other](/elsewhere/no.md)",
+      updatedAt: latestRunStartedAt,
+    };
+    expect(discussionFiles(task({ latestVisibleMessage: linked }), "/repo")).toEqual([
+      "docs/report.md",
+    ]);
+    expect(
+      discussionFiles(task({ latestVisibleMessage: linked, worktreePath: "/other" }), "/repo"),
+    ).toEqual([]);
     expect(
       projectTaskSection(
         task({

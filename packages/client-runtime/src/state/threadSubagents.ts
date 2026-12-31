@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import type { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -9,6 +10,8 @@ import {
   type OrchestrationV2TurnItemStatus,
 } from "@t3tools/contracts/orchestrationV2";
 import { copySorted } from "@t3tools/shared/Array";
+import { extractMarkdownLinkHrefs, resolveMarkdownFileLink } from "@t3tools/shared/markdownLinks";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 
 import { resolveLinkedThreadOpen } from "../linkedThread.ts";
 import { sideThreadKindOf } from "../sideThread.ts";
@@ -17,10 +20,15 @@ import {
   isActiveSubagentStatus,
   isTerminalSubagentStatus,
   projectedSubagentsToRuntime,
+  promptTitle,
   type SubagentWorkflowGroup,
 } from "./subagentRuntime.ts";
 import { selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
-import { subagentCardDetail, subagentDetailPreview } from "./subagentDisplay.ts";
+import {
+  formatSubagentDisplayTitle,
+  subagentCardDetail,
+  subagentDetailPreview,
+} from "./subagentDisplay.ts";
 import { subagentRequest } from "./threadShell.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
 import { mSource, msg, plural, part } from "gt-i18n";
@@ -486,6 +494,22 @@ export function projectTaskDetail(row: ThreadSubagentOverviewRow): string | null
   return subagentDetailPreview({ status, result: message.text });
 }
 
+export function discussionFiles(row: ThreadSubagentOverviewRow, cwd: string): string[] {
+  const shell = row.childShell;
+  if (!shell || row.subagent?.remoteChild || (shell.worktreePath && shell.worktreePath !== cwd))
+    return [];
+  const detail = projectTaskDetail(row);
+  if (!detail?.includes("](")) return [];
+  const paths = new Set<string>();
+  for (const href of extractMarkdownLinkHrefs(detail)) {
+    const file = resolveMarkdownFileLink(href, cwd);
+    if (!file) continue;
+    const path = workspaceRelativeFilePath(file.position.path, cwd);
+    if (path && path !== ".") paths.add(path);
+  }
+  return [...paths];
+}
+
 export function projectTaskSection(row: ThreadSubagentOverviewRow): ProjectTaskSection {
   const { childShell, status } = row;
   if (childShell && subagentRequest(childShell)) return "attention";
@@ -508,6 +532,56 @@ export function projectTaskSection(row: ThreadSubagentOverviewRow): ProjectTaskS
   if (childShell?.settledOverride === "settled") return "settled";
   if (status === "idle") return row.rawSubagent?.parked ? "waiting" : "idle";
   return projectTaskDetail(row)?.trim() ? "completed" : "syncing";
+}
+
+export const discussionSections = ["attention", "running", "idle", "settled"] as const;
+export type DiscussionSection = (typeof discussionSections)[number];
+
+function discussionSection(row: ThreadSubagentOverviewRow): DiscussionSection {
+  switch (projectTaskSection(row)) {
+    case "attention":
+    case "review":
+    case "failed":
+      return "attention";
+    case "running":
+    case "pending":
+    case "waiting":
+      return "running";
+    case "settled":
+      return "settled";
+    default:
+      return "idle";
+  }
+}
+
+export function projectDiscussionGroups(
+  rows: readonly ThreadSubagentOverviewRow[],
+  query: string,
+  filter: "all" | DiscussionSection,
+): Array<{ section: DiscussionSection; rows: readonly ThreadSubagentOverviewRow[] }> {
+  const search = query.trim().toLowerCase();
+  const groups = Arr.groupBy(rows, discussionSection);
+  return discussionSections.flatMap((section) => {
+    if (filter !== "all" && filter !== section) return [];
+    const tasks = groups[section];
+    if (!tasks) return [];
+    if (!search) return [{ section, rows: tasks }];
+    const matches = tasks.filter((row) => {
+      const { subagent, childShell, workflowGroup } = row;
+      const title =
+        workflowGroup?.workflow.workflowName?.trim() ||
+        childShell?.title.trim() ||
+        subagent?.title?.trim() ||
+        promptTitle(subagent?.prompt ?? "");
+      return [
+        formatSubagentDisplayTitle(title),
+        subagent?.title,
+        subagent?.driver,
+        projectTaskDetail(row),
+      ].some((value) => value?.toLowerCase().includes(search));
+    });
+    return matches.length ? [{ section, rows: matches }] : [];
+  });
 }
 
 export interface ThreadSubagentsOverview {

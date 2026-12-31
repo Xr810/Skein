@@ -1,3 +1,4 @@
+import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
@@ -122,6 +123,10 @@ const isAttachmentSurface = (surface: FilePanelSurface): boolean =>
  */
 export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
   const { surface, files } = props;
+  const keepDiscussions =
+    isMainChatThread(props.threadRef.threadId) &&
+    (surface?.kind === "subagents" ||
+      (surface?.kind === "thread" && props.surfaces.some((tab) => tab.kind === "subagents")));
   const scope = scopedThreadKey(props.threadRef);
   const [kept, setKept] = useState<{ scope: string; ids: ReadonlyArray<string> }>({
     scope,
@@ -167,7 +172,22 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
     .toSorted((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
   return (
     <>
-      <SelectedSurface key="selected" {...props} />
+      {keepDiscussions ? (
+        <div
+          key={scope}
+          inert={surface?.kind !== "subagents"}
+          className={
+            surface?.kind === "subagents"
+              ? "contents"
+              : "pointer-events-none invisible absolute inset-0 flex flex-col overflow-hidden"
+          }
+        >
+          <ThreadSubagentsPanel threadRef={props.threadRef} />
+        </div>
+      ) : null}
+      {keepDiscussions && surface?.kind === "subagents" ? null : (
+        <SelectedSurface key="selected" {...props} />
+      )}
       {panels.map(({ panel, attachment, key }) => {
         const shown = panel.id === surface?.id;
         return (

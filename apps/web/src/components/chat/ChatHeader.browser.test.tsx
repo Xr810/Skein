@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -118,4 +118,48 @@ it("does not open the current thread's menu when the parent is right-clicked", a
     .getByRole("button", { name: "Thread actions for Child thread" })
     .click({ button: "right" });
   expect(openMenu).toHaveBeenLastCalledWith("thread");
+});
+
+it("uses the project title only for its managed main chat and keeps both actions", async () => {
+  openMenu.mockClear();
+  const onNewThread = vi.fn();
+  const environmentId = EnvironmentId.make("local");
+  const renderHeader = (id: string) => (
+    <ChatHeader
+      activeThreadEnvironmentId={environmentId}
+      activeThreadId={ThreadId.make(id)}
+      activeThreadTitle="Planning"
+      isServerThread
+      activeProject={{
+        id: ProjectId.make("atlas"),
+        environmentId,
+        title: "Atlas",
+        workspaceRoot: "/projects/atlas",
+        repositoryIdentity: null,
+        defaultModelSelection: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        scripts: [],
+      }}
+      originTitle={null}
+      originDescription={null}
+      onOpenOrigin={() => {}}
+      rightPanelOpen={false}
+      onNewThreadInProject={onNewThread}
+    />
+  );
+  await using screen = await render(renderHeader("main-chat-atlas"));
+  const breadcrumb = screen.getByRole("navigation", { name: "Thread breadcrumb" });
+  expect(breadcrumb.element().textContent).not.toContain("/");
+  expect(breadcrumb.element().textContent).not.toContain("Planning");
+  await screen.getByRole("button", { name: "Thread actions for Atlas" }).click();
+  expect(openMenu).toHaveBeenCalledWith("main-chat-atlas");
+  await screen.getByRole("button", { name: "New thread in Atlas" }).click();
+  expect(onNewThread).toHaveBeenCalledOnce();
+
+  await screen.rerender(renderHeader("main-chat-other"));
+  expect(breadcrumb.element().textContent).toContain("/");
+  await expect
+    .element(screen.getByRole("button", { name: "Thread actions for Planning" }))
+    .toBeVisible();
 });
