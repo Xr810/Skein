@@ -1,3 +1,4 @@
+import { projectEditText } from "@t3tools/client-runtime/project-plan";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
@@ -665,7 +666,10 @@ export function useThreadComposerState(input: {
       input: {
         threadId: thread.id,
         runId: edit.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
+        text: projectEditText(
+          restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
+          selectedThreadMessages?.find((message) => message.id === edit.messageId)?.text,
+        ),
         ...(!edit.followsThreadSelection || draft.modelSelection
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
           : {}),

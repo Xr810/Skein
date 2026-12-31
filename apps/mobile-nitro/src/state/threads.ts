@@ -1,3 +1,4 @@
+import { projectTurnText } from "@t3tools/client-runtime/project-plan";
 import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
@@ -432,9 +433,13 @@ export function sendMessage(
         message: {
           messageId: MessageId.make(randomUUID()),
           role: "user",
-          text: restoreAttachmentOnlyBootstrapPrompt(
-            input.text,
-            (input.attachments ?? []).length > 0,
+          text: projectTurnText(
+            restoreAttachmentOnlyBootstrapPrompt(input.text, (input.attachments ?? []).length > 0),
+            appAtomRegistry.get(
+              projectAtomOrNone(input.environmentId, thread.projection.thread.projectId),
+            ),
+            thread.projection.thread,
+            interactionMode,
           ),
           attachments: input.attachments ?? [],
           ...(input.context === undefined ? {} : { context: input.context }),

@@ -1,3 +1,4 @@
+import { projectTurnText } from "@t3tools/client-runtime/project-plan";
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1739,7 +1740,12 @@ export function useComposerSend(input: ComposerSendInput) {
             role: "user",
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
-              text: outgoingMessageText,
+              text: projectTurnText(
+                outgoingMessageText,
+                activeProjectIsScratch ? null : activeProject,
+                activeThread,
+                activeThread.interactionMode,
+              ),
               context: buildOutgoingMessageContext(
                 boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
               ),

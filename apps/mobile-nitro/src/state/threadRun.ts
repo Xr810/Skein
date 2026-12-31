@@ -1,3 +1,4 @@
+import { projectEditText } from "@t3tools/client-runtime/project-plan";
 import { useAtomValue } from "@effect/atom-react";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
@@ -551,7 +552,12 @@ export async function saveQueuedRunEdit(
     input: {
       threadId: ref.threadId,
       runId: edit.runId,
-      text: restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0),
+      text: projectEditText(
+        restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0),
+        appAtomRegistry
+          .get(environmentThreadDetails.threadAtom(ref))
+          ?.projection.messages?.find((message) => message.id === edit.messageId)?.text,
+      ),
       ...(edit.followsThreadSelection ? {} : { modelSelection: edit.modelSelection }),
       edit: {
         messageId: edit.messageId,

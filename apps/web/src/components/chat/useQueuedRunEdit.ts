@@ -1,3 +1,4 @@
+import { projectEditText, projectMessageBody } from "@t3tools/client-runtime/project-plan";
 import { getMessages, useMessages, msg } from "gt-react";
 import { trimMessageText } from "@t3tools/shared/model";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -126,6 +127,7 @@ async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
   readonly draftTarget: ComposerThreadTarget;
   readonly editing: EditingQueuedRun;
+  readonly previousText: string | undefined;
   readonly content: QueuedRunEditContent;
   readonly modelSelection?: ModelSelection;
   readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
@@ -198,7 +200,10 @@ async function submitQueuedRunEdit(input: {
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
+        text: projectEditText(
+          restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
+          input.previousText,
+        ),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
@@ -487,7 +492,7 @@ export function useQueuedRunEdit(input: {
     resumeEdit({
       runId: savedEditRun.id,
       messageId: savedEditMessage.id,
-      text: savedEditMessage.text,
+      text: projectMessageBody(savedEditMessage.text),
       attachments: savedEditMessage.attachments,
     });
   }, [savedEditRun, savedEditMessage, activeThreadId, resumeBlocked, resumeEdit]);
@@ -650,6 +655,8 @@ export function useQueuedRunEdit(input: {
       environmentId,
       draftTarget,
       editing,
+      previousText: serverProjection?.messages.find((message) => message.id === editing.messageId)
+        ?.text,
       content,
       ...(!editing.followsThreadSelection || draftBeforeSave?.modelSelectionExplicit
         ? { modelSelection: content.modelSelection }

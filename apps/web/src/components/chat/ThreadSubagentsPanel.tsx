@@ -10,7 +10,6 @@ import { ProjectPlanning } from "./ProjectPlanning";
 import { ProjectMemory } from "./ProjectMemory";
 import { ProjectHome, ProjectBoard } from "./ProjectDashboard";
 import { textDirection } from "~/textDirection";
-import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   sideThreadComposer,
@@ -938,9 +937,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
 
-  const isOverview = isMainChatThread(threadId);
-  const connected = useEnvironmentConnected(isOverview ? environmentId : null);
   const projectPanel = use(ProjectPanelContext);
+  const isOverview = projectPanel !== null;
+  const connected = useEnvironmentConnected(isOverview ? environmentId : null);
   const section = projectPanel?.section ?? "tasks";
   const setSection = projectPanel?.setSection;
   const [query, setQuery] = useState("");

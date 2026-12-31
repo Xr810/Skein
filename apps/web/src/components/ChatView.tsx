@@ -1,4 +1,4 @@
-import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
+import { isProjectRoot } from "@t3tools/client-runtime/project-plan";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -2433,7 +2433,11 @@ export default function ChatView(props: ChatViewProps) {
     reopenedRemoteTaskIds: reopenedRemoteTasks,
   });
   const projectOverview =
-    isServerThread && activeThreadId !== null && isMainChatThread(activeThreadId);
+    isServerThread &&
+    activeThreadShell != null &&
+    activeProject !== null &&
+    !activeProjectIsScratch &&
+    isProjectRoot(activeThreadShell);
   const subagentsSurfaceAvailable =
     isServerThread &&
     activeThreadId !== null &&
@@ -2478,7 +2482,7 @@ export default function ChatView(props: ChatViewProps) {
         })
       : { key: null, activeKey: null };
   const activeProjectTasks = projectOverview ? proactiveSubagents.activeKey : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Offer the board once per project main chat and again for each new active child.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Offer the board once per project root thread and again for each new active child.
   useEffect(() => {
     if (
       !projectOverview ||

@@ -1,4 +1,4 @@
-import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
+import { ProjectPanelContext } from "../RightPanelTabs";
 import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
@@ -12,7 +12,7 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts/threadPullRequest";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, use, useState } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
@@ -124,7 +124,7 @@ const isAttachmentSurface = (surface: FilePanelSurface): boolean =>
 export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
   const { surface, files } = props;
   const keepDiscussions =
-    isMainChatThread(props.threadRef.threadId) &&
+    use(ProjectPanelContext) !== null &&
     (surface?.kind === "subagents" ||
       (surface?.kind === "thread" && props.surfaces.some((tab) => tab.kind === "subagents")));
   const scope = scopedThreadKey(props.threadRef);

@@ -1,3 +1,4 @@
+import { projectMessageBody } from "./projectPlan.ts";
 import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
 import type {
@@ -245,7 +246,7 @@ export function resolveUserMessagePresentation(message: {
   }
   return {
     // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : projectMessageBody(message.text),
     attribution:
       message.createdBy !== "agent"
         ? null

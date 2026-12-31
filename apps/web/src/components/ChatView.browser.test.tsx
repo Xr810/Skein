@@ -1,3 +1,4 @@
+import { projectTurnText } from "@t3tools/client-runtime/project-plan";
 import {
   scopeProjectRef,
   scopeThreadRef,
@@ -1169,7 +1170,12 @@ it("pastes oversized local files as path chips in full access and keeps the limi
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
         type: "message.dispatch",
-        text: "extract this [Fight Night Round 3 (USA).7z](/tmp/Fight%20Night%20Round%203%20%28USA%29.7z) please",
+        text: projectTurnText(
+          "extract this [Fight Night Round 3 (USA).7z](/tmp/Fight%20Night%20Round%203%20%28USA%29.7z) please",
+          {},
+          "new",
+          "default",
+        ),
       }),
     ),
   );
@@ -1654,7 +1660,7 @@ it("pins project files and previews results alongside their source discussion", 
 
 it("keeps a delegated reply separate from the parent draft across the overview", async () => {
   await page.viewport(1400, 900);
-  const parent = threadWithHistory("main-chat-project-render", 1);
+  const parent = threadWithHistory("ordinary-project-render", 1);
   const worker = {
     ...threadWithHistory("worker", 1),
     delegatedSubagentOf: parent.id,
@@ -1939,7 +1945,10 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
         ? [{ text: command.text, instanceId: command.modelSelection?.instanceId }]
         : [],
     );
-  const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
+  const sent = {
+    text: expect.stringMatching(/^keep going[\s\S]*delegate_task/),
+    instanceId: CODEX_PROVIDER.instanceId,
+  };
   await vi.waitFor(() => expect(messages()).toContainEqual(sent));
   expect(messages()).toEqual([sent]);
 });

@@ -1,3 +1,4 @@
+import { projectMessageBody } from "../projectPlan.ts";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
@@ -277,7 +278,9 @@ export function deriveThreadQueueWorkflowState(
     return {
       run,
       // A queued guest message shows the guest's words; the agent still gets the attributed text.
-      text: message?.context?.guest?.text ?? message?.text ?? resolve(msg("Queued message")),
+      text:
+        message?.context?.guest?.text ??
+        (message ? projectMessageBody(message.text) : resolve(msg("Queued message"))),
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
       stopBlocksPromotion: stopRequested && !(message !== undefined && isSlashCommand(message)),

@@ -1,3 +1,4 @@
+import { projectTurnText } from "@t3tools/client-runtime/project-plan";
 import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -185,7 +186,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     role: "user",
                     attachments,
                     ...withMessageContext({
-                      text: target.text,
+                      text: projectTurnText(target.text, project, "new", DEFAULT_INTERACTION_MODE),
                       context,
                     }),
                   },

@@ -1,3 +1,4 @@
+import { projectTurnText } from "@t3tools/client-runtime/project-plan";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { trimMessageText } from "@t3tools/shared/model";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
@@ -201,14 +202,15 @@ function findThread(
   );
 }
 
-function findCreationProject(
+function findMessageProject(
   projects: ReadonlyArray<EnvironmentProject>,
   message: QueuedThreadMessage,
+  thread: EnvironmentThreadShell | undefined,
 ): EnvironmentProject | undefined {
   return projects.find(
     (candidate) =>
       candidate.environmentId === message.environmentId &&
-      candidate.id === message.creation?.projectId,
+      candidate.id === (message.creation?.projectId ?? thread?.projectId),
   );
 }
 
@@ -898,6 +900,7 @@ export function createThreadOutboxDelivery(): {
   const sendQueuedMessage = Effect.fn("ThreadOutbox.sendQueuedMessage")(function* (
     queuedMessage: QueuedThreadMessage,
     thread: EnvironmentThreadShell,
+    project: EnvironmentProject | null,
   ) {
     const initialMessages = yield* Effect.promise(() => getMessages());
     const hasAccess = () =>
@@ -1074,7 +1077,7 @@ export function createThreadOutboxDelivery(): {
           messageId: queuedMessage.messageId,
           role: "user",
           ...serializeComposerMessageForServer(
-            queuedMessage.text,
+            projectTurnText(queuedMessage.text, project, thread, sendSettings.interactionMode),
             uploadedComposerContext(
               queuedMessage.context,
               queuedMessage.attachments,
@@ -1122,6 +1125,7 @@ export function createThreadOutboxDelivery(): {
     queuedMessage: QueuedThreadMessage,
     creation: QueuedThreadCreation,
     projectCwd: string,
+    project: EnvironmentProject | null,
   ) {
     const initialMessages = yield* Effect.promise(() => getMessages());
     const hasAccess = () =>
@@ -1272,7 +1276,12 @@ export function createThreadOutboxDelivery(): {
           createdAt: queuedMessage.createdAt,
           titleText: queuedMessage.text,
           ...serializeComposerMessageForServer(
-            trimMessageText(queuedMessage.text),
+            projectTurnText(
+              trimMessageText(queuedMessage.text),
+              project,
+              "new",
+              sendSettings.interactionMode,
+            ),
             uploadedComposerContext(
               queuedMessage.context,
               queuedMessage.attachments,
@@ -1479,12 +1488,9 @@ export function createThreadOutboxDelivery(): {
         }),
       };
     }
+    const project = findMessageProject(projects, nextQueuedMessage, thread) ?? null;
     const creationProjectCwd =
-      creation !== undefined
-        ? (findCreationProject(projects, nextQueuedMessage)?.workspaceRoot ??
-          creation.projectCwd ??
-          null)
-        : null;
+      creation !== undefined ? (project?.workspaceRoot ?? creation.projectCwd ?? null) : null;
     if (deliveryAction === "send" && creation !== undefined) {
       if (!isQueuedThreadCreationSendable(nextQueuedMessage)) {
         return { _tag: "Wait" };
@@ -1544,11 +1550,11 @@ export function createThreadOutboxDelivery(): {
       }
       if (creation !== undefined) {
         return yield* creationProjectCwd !== null
-          ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd)
+          ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd, project)
           : removeQueuedMessage("[thread-outbox] dropped pending task for a missing project");
       }
       return yield* thread !== undefined
-        ? sendQueuedMessage(nextQueuedMessage, thread)
+        ? sendQueuedMessage(nextQueuedMessage, thread, project)
         : retryDelivery;
     });
     return { _tag: "Dispatch", messageId, run };

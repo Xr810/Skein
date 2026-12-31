@@ -1,3 +1,4 @@
+import { projectTurnText } from "@t3tools/client-runtime/project-plan";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -44,6 +45,7 @@ import { environmentSession, serverEnvironment, sessionHasScope } from "./server
 import { workspaceConnections } from "./threadList.ts";
 import {
   environmentThreadShells,
+  projectAtomOrNone,
   releaseSavedModelPick,
   threadEnvironment,
   undeliveredThreadKeysAtom,
@@ -380,7 +382,12 @@ async function deliver(chat: QueuedNewChat) {
           message: {
             messageId: chat.messageId,
             role: "user",
-            text: restoreAttachmentOnlyBootstrapPrompt(chat.text, uploaded.references.length > 0),
+            text: projectTurnText(
+              restoreAttachmentOnlyBootstrapPrompt(chat.text, uploaded.references.length > 0),
+              appAtomRegistry.get(projectAtomOrNone(chat.environmentId, chat.projectId)),
+              "new",
+              chat.interactionMode,
+            ),
             attachments: uploaded.references,
             ...(chat.context ? { context: chat.context } : {}),
           },
