@@ -1,3 +1,4 @@
+import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -1218,7 +1219,17 @@ function UserTimelineRow({
             onToggle={() => setExpanded((value) => !value)}
             onOpenLabel={
               senderRef !== null && canOpenThreads
-                ? () => ctx.onOpenThread(senderRef.threadId, senderRef.environmentId)
+                ? () => {
+                    if (
+                      ctx.threadRef &&
+                      isMainChatThread(ctx.threadRef.threadId) &&
+                      senderRef.environmentId === ctx.activeThreadEnvironmentId
+                    ) {
+                      ctx.onOpenThread(senderRef.threadId, senderRef.environmentId, "panel");
+                    } else {
+                      ctx.onOpenThread(senderRef.threadId, senderRef.environmentId);
+                    }
+                  }
                 : undefined
             }
           />

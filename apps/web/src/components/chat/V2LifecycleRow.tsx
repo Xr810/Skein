@@ -1,3 +1,6 @@
+import { projectFileLinks } from "@t3tools/client-runtime/state/thread-subagents";
+import { openProjectArtifact } from "../files/FilePreviewDialog";
+import { CornerDownRight, FileTextIcon } from "lucide-react";
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { textDirection } from "~/textDirection";
 import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
@@ -666,40 +669,63 @@ function SubagentTimelineLink(props: {
   if (projectTask) {
     const Card = open ? "button" : "div";
     return (
-      <Card
-        data-v2-item-type="subagent"
-        data-project-task={props.subagentId}
-        className={cn(
-          "my-1.5 block w-full max-w-80 rounded-xl border border-border/70 bg-card px-2 text-start",
-          open &&
-            "cursor-pointer transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
-        )}
-        aria-description={statusLabel}
-        {...(open
-          ? {
-              type: "button" as const,
-              "aria-label": gt`Open ${{ title: props.title }}`,
-              ...trigger(
-                (intent) =>
-                  open(
-                    panel && intent === "primary"
-                      ? "panel"
-                      : panel && intent === "alternate"
-                        ? "main"
-                        : intent,
-                  ),
-                { panel },
-              ),
-            }
-          : {})}
-      >
-        {attention ? (
-          <span className="block px-1 pt-2 text-xs font-medium text-warning-foreground">
-            {attention}
+      <div className="my-2 space-y-1">
+        <Card
+          data-v2-item-type="subagent"
+          data-project-task={props.subagentId}
+          className={cn(
+            "block w-full rounded-lg px-2 py-1.5 text-start",
+            open &&
+              "cursor-pointer transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
+          )}
+          aria-description={statusLabel}
+          {...(open
+            ? {
+                type: "button" as const,
+                "aria-label": gt`Open ${{ title: props.title }}`,
+                ...trigger(
+                  (intent) =>
+                    open(
+                      panel && intent === "primary"
+                        ? "panel"
+                        : panel && intent === "alternate"
+                          ? "main"
+                          : intent,
+                    ),
+                  { panel },
+                ),
+              }
+            : {})}
+        >
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate font-medium text-foreground">{props.title}</span>
+            <span
+              className={cn(
+                "ml-auto shrink-0",
+                attention && "text-warning-foreground",
+                failed && "text-destructive",
+              )}
+            >
+              {statusLabel}
+            </span>
           </span>
+          {detail ? (
+            <span dir="auto" className="mt-1 line-clamp-2 ps-5 text-sm text-muted-foreground">
+              {detail}
+            </span>
+          ) : null}
+        </Card>
+        {threadId && !remote && rawDetail && timeline.workspaceRoot ? (
+          <ProjectResultFiles
+            parentRef={props.parentRef}
+            childId={threadId}
+            detail={rawDetail}
+            cwd={timeline.workspaceRoot}
+            title={props.title}
+          />
         ) : null}
-        {tooltip}
-      </Card>
+      </div>
     );
   }
 
@@ -796,6 +822,46 @@ function SubagentTimelineLink(props: {
       <ThreadHoverCardPopup>{tooltip}</ThreadHoverCardPopup>
     </Tooltip>
   );
+}
+
+function ProjectResultFiles({
+  parentRef,
+  childId,
+  detail,
+  cwd,
+  title,
+}: {
+  parentRef: ScopedThreadRef;
+  childId: ThreadId;
+  detail: string;
+  cwd: string;
+  title: string;
+}) {
+  const parent = useThreadShell(parentRef);
+  const child = useThreadShell(scopeThreadRef(parentRef.environmentId, childId));
+  if (
+    !parent ||
+    !child ||
+    parent.projectId !== child.projectId ||
+    (child.worktreePath && child.worktreePath !== cwd)
+  )
+    return null;
+  const items = projectFileLinks(detail, cwd).map((path) => ({ path, source: childId, title }));
+  return items.length ? (
+    <div className="flex flex-wrap gap-1 ps-7">
+      {items.map((item, index) => (
+        <button
+          key={item.path}
+          type="button"
+          className="flex max-w-full items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-accent"
+          onClick={() => openProjectArtifact(parentRef, items, index)}
+        >
+          <FileTextIcon className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{item.path}</span>
+        </button>
+      ))}
+    </div>
+  ) : null;
 }
 
 function SubagentTimelineTooltip(

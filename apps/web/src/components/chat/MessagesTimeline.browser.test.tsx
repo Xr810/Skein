@@ -751,6 +751,8 @@ describe("MessagesTimeline work rows", () => {
       [
         message("Coordinator prompt", {}, threadId + "-message"),
         message("主对话已就绪", { role: "assistant" }, "ready"),
+        message("Next question", {}, "question"),
+        message("Fresh reply", { role: "assistant" }, "latest-reply"),
         {
           id: "child",
           kind: "event",
@@ -771,10 +773,12 @@ describe("MessagesTimeline work rows", () => {
       ],
       {
         routeThreadKey: "environment-local:" + threadId,
+        projectLastVisit: "2000-01-01T00:00:00.000Z",
         mainChatReplyId: MessageId.make("ready"),
         onOpenThread,
       },
     );
+    await expect.element(screen.getByText("New messages")).toBeVisible();
     const prompt = screen.getByText("Coordinator prompt");
     await expect.element(prompt).not.toBeVisible();
     await screen.getByText("Project coordinator ready").click();

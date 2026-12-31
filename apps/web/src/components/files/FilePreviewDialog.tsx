@@ -1,10 +1,14 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { SideChatParentPanel } from "../../lib/sideChatPane";
+import SideThreadPane from "../chat/SideThreadPane";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import * as Schema from "effect/Schema";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { PanelRightIcon } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, Suspense, useState } from "react";
 
@@ -38,7 +42,27 @@ import {
 
 const FilePreviewPanel = lazyPanel(() => import("./FilePreviewPanel"));
 
+export type ProjectArtifact = { path: string; source: ThreadId; title: string };
+export function openProjectArtifact(
+  ref: ScopedThreadRef,
+  items: readonly ProjectArtifact[],
+  index: number,
+) {
+  const item = items[index];
+  if (!item) return;
+  useRightPanelStore.getState().markUserAction(ref);
+  appAtomRegistry.set(filePreviewDialogAtom, {
+    threadKey: scopedThreadKey(ref),
+    value: {
+      relativePath: item.path,
+      line: undefined,
+      revealRequestId: nextFileRevealRequestId(),
+      gallery: { items, index },
+    },
+  });
+}
 const filePreviewDialogAtom = makeThreadOverlayAtom<{
+  readonly gallery?: { items: readonly ProjectArtifact[]; index: number };
   readonly relativePath: string;
   readonly line: number | undefined;
   readonly revealRequestId: number;
@@ -156,6 +180,7 @@ useRightPanelStore.subscribe((state, previous) => {
 });
 
 export function FilePreviewDialogHost(props: {
+  readonly parentPanel?: SideChatParentPanel;
   readonly threadRef: ScopedThreadRef;
   readonly workspaceRoot: string | undefined;
   readonly projectName: string | null;
@@ -170,12 +195,17 @@ export function FilePreviewDialogHost(props: {
   const { threadRef, workspaceRoot, projectName } = props;
   const threadKey = scopedThreadKey(threadRef);
   const file = useThreadOverlay(filePreviewDialogAtom, threadKey);
+  const gt = useGT();
+  const gallery = file?.gallery;
+  const source = gallery?.items[gallery.index]?.source;
+  const [showSource, setShowSource] = useState(false);
   const open = file !== null && workspaceRoot !== undefined && projectName !== null;
   const doc = useOwnerWindow().document;
   const [opener, setOpener] = useState(() => readOpener(doc));
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
+    setShowSource(false);
     if (open) setOpener(readOpener(doc));
   }
   const openPanelFile = (relativePath: string, line?: number) => {
@@ -212,7 +242,11 @@ export function FilePreviewDialogHost(props: {
       <DialogPopup
         id={open ? FILE_PREVIEW_DIALOG_ID : undefined}
         onKeyDown={(event) => passFindToCode(event, props.keybindings)}
-        className="h-[min(85dvh,56rem)] max-w-5xl overflow-hidden"
+        className={
+          gallery
+            ? "h-[90dvh] max-w-[94vw] overflow-hidden"
+            : "h-[min(85dvh,56rem)] max-w-5xl overflow-hidden"
+        }
         closeButtonSize="icon-xs"
         finalFocus={() => refocusOpener(opener)}
       >
@@ -221,7 +255,40 @@ export function FilePreviewDialogHost(props: {
             <DialogTitle className="sr-only" dir="ltr">
               {file.relativePath}
             </DialogTitle>
-            <div className="flex shrink-0 justify-end py-2 pe-10">
+            <div className="flex shrink-0 items-center justify-end gap-1 py-2 pe-10">
+              {gallery ? (
+                <>
+                  <span className="min-w-0 flex-1 truncate ps-3 text-sm" dir="auto">
+                    {file.relativePath}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {gallery.index + 1} / {gallery.items.length}
+                  </span>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt`Previous file`}
+                    disabled={!gallery.index}
+                    onClick={() => openProjectArtifact(threadRef, gallery.items, gallery.index - 1)}
+                  >
+                    <ChevronLeft />
+                  </Button>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt`Next file`}
+                    disabled={gallery.index === gallery.items.length - 1}
+                    onClick={() => openProjectArtifact(threadRef, gallery.items, gallery.index + 1)}
+                  >
+                    <ChevronRight />
+                  </Button>
+                  <div className="md:hidden">
+                    <Button size="xs" variant="ghost" onClick={() => setShowSource(!showSource)}>
+                      {showSource ? gt`File` : gt`Discussions`}
+                    </Button>
+                  </div>
+                </>
+              ) : null}
               <Button
                 variant="ghost"
                 size="xs"
@@ -231,34 +298,63 @@ export function FilePreviewDialogHost(props: {
                 <T>Open in panel</T>
               </Button>
             </div>
-            <FileLinkOpenerContext value={openFileLinkFromChat}>
-              <Suspense fallback={null}>
-                <FilePreviewPanel
-                  dialog
-                  environmentId={threadRef.environmentId}
-                  cwd={workspaceRoot}
-                  projectName={projectName}
-                  projectId={props.projectId}
-                  threadRef={threadRef}
-                  composerDraftTarget={props.composerDraftTarget}
-                  keybindings={props.keybindings}
-                  availableEditors={props.availableEditors}
-                  openInShortcutEnabled
-                  relativePath={file.relativePath}
-                  revealLine={file.line ?? null}
-                  revealRequestId={file.revealRequestId}
-                  onSettleReveal={(relativePath, revealRequestId) =>
-                    settleDialogFileReveal(threadKey, relativePath, revealRequestId)
+            <div className={gallery ? "flex min-h-0 flex-1 border-t" : "contents"}>
+              <div
+                className={
+                  gallery
+                    ? showSource
+                      ? "hidden min-w-0 flex-1 flex-col md:flex"
+                      : "flex min-w-0 flex-1 flex-col"
+                    : "contents"
+                }
+              >
+                <FileLinkOpenerContext value={openFileLinkFromChat}>
+                  <Suspense fallback={null}>
+                    <FilePreviewPanel
+                      dialog
+                      environmentId={threadRef.environmentId}
+                      cwd={workspaceRoot}
+                      projectName={projectName}
+                      projectId={props.projectId}
+                      threadRef={threadRef}
+                      composerDraftTarget={props.composerDraftTarget}
+                      keybindings={props.keybindings}
+                      availableEditors={props.availableEditors}
+                      openInShortcutEnabled
+                      relativePath={file.relativePath}
+                      revealLine={file.line ?? null}
+                      revealRequestId={file.revealRequestId}
+                      onSettleReveal={(relativePath, revealRequestId) =>
+                        settleDialogFileReveal(threadKey, relativePath, revealRequestId)
+                      }
+                      onOpenFile={(path) => openFileLinkFromChat(threadRef, path, undefined)}
+                      onNavigateFolder={(path) => openPanelFile(path || ".")}
+                      folderTrail={undefined}
+                      onPendingChange={props.onPendingChange}
+                      selectedFilePending={props.pendingSurfaceIds.has(`file:${file.relativePath}`)}
+                      workspaceMutationId={props.workspaceMutationId}
+                    />
+                  </Suspense>
+                </FileLinkOpenerContext>
+              </div>
+              {source && props.parentPanel ? (
+                <div
+                  className={
+                    showSource
+                      ? "flex min-w-0 flex-1 flex-col border-s md:max-w-[38%]"
+                      : "hidden min-w-0 w-[36%] flex-col border-s md:flex"
                   }
-                  onOpenFile={(path) => openFileLinkFromChat(threadRef, path, undefined)}
-                  onNavigateFolder={(path) => openPanelFile(path || ".")}
-                  folderTrail={undefined}
-                  onPendingChange={props.onPendingChange}
-                  selectedFilePending={props.pendingSurfaceIds.has(`file:${file.relativePath}`)}
-                  workspaceMutationId={props.workspaceMutationId}
-                />
-              </Suspense>
-            </FileLinkOpenerContext>
+                >
+                  <SideThreadPane
+                    key={source}
+                    parentRef={threadRef}
+                    parentPanel={props.parentPanel}
+                    surface={{ id: `thread:${source}`, kind: "thread", threadId: source }}
+                    onClose={() => closeThreadOverlay(filePreviewDialogAtom)}
+                  />
+                </div>
+              ) : null}
+            </div>
           </>
         ) : null}
       </DialogPopup>

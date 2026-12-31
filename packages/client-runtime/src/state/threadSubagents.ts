@@ -498,8 +498,21 @@ export function discussionFiles(row: ThreadSubagentOverviewRow, cwd: string): st
   const shell = row.childShell;
   if (!shell || row.subagent?.remoteChild || (shell.worktreePath && shell.worktreePath !== cwd))
     return [];
-  const detail = projectTaskDetail(row);
-  if (!detail?.includes("](")) return [];
+  const preview = projectTaskDetail(row);
+  if (!preview) return [];
+  const result = isTerminalSubagentStatus(row.status)
+    ? row.subagent?.result
+    : row.subagent?.progress;
+  const message = shell.latestVisibleMessage;
+  const fresh =
+    message?.role === "assistant" &&
+    dateTimeMillis(message.updatedAt) >=
+      Math.max(dateTimeMillis(row.startedAt), dateTimeMillis(shell.latestRunRequestedAt));
+  return projectFileLinks(result?.trim() || (fresh ? message.text : preview), cwd);
+}
+
+export function projectFileLinks(detail: string, cwd: string): string[] {
+  if (!detail.includes("](")) return [];
   const paths = new Set<string>();
   for (const href of extractMarkdownLinkHrefs(detail)) {
     const file = resolveMarkdownFileLink(href, cwd);

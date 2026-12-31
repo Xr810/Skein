@@ -4334,6 +4334,9 @@ export default function ChatView(props: ChatViewProps) {
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
+                  projectLastVisit={
+                    projectOverview ? (activeThreadShell?.lastVisitedAt ?? null) : null
+                  }
                   turnNavigationRef={turnNavigationRef}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
@@ -5044,6 +5047,7 @@ export default function ChatView(props: ChatViewProps) {
       {!activeThreadRef ||
       (parentPanel && scopedThreadKey(parentPanel.hostRef) !== activeThreadKey) ? null : (
         <ThreadFilePreviewDialogHost
+          parentPanel={sideChatParentPanel}
           threadRef={activeThreadRef}
           workspaceRoot={activeWorkspaceRoot}
           projectName={activeProject?.title ?? null}

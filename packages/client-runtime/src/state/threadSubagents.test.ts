@@ -480,7 +480,9 @@ describe("deriveThreadSubagentsOverview", () => {
     const linked = {
       id: MessageId.make("files"),
       role: "assistant" as const,
-      text: "[report](/repo/docs/report.md) [again](docs/report.md) [external](https://example.org/a.md) [other](/elsewhere/no.md)",
+      text:
+        "x".repeat(320) +
+        " [report](/repo/docs/report.md) [again](docs/report.md) [external](https://example.org/a.md) [other](/elsewhere/no.md)",
       updatedAt: latestRunStartedAt,
     };
     expect(discussionFiles(task({ latestVisibleMessage: linked }), "/repo")).toEqual([

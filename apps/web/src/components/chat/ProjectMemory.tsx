@@ -1,3 +1,4 @@
+import { ProjectContextFiles } from "./ProjectContextFiles";
 import {
   projectTaskDetail,
   type ThreadSubagentOverviewRow,
@@ -17,6 +18,7 @@ import { toastManager } from "../ui/toast";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 
 interface ProjectMemoryProps {
+  browse?: boolean;
   threadRef: ScopedThreadRef;
   cwd: string;
   rows: readonly ThreadSubagentOverviewRow[];
@@ -35,6 +37,7 @@ function MemoryPanel({
   rows,
   renderTask,
   scope,
+  browse,
 }: ProjectMemoryProps & { scope: string }) {
   const gt = useGT();
   const m = useMessages();
@@ -70,71 +73,87 @@ function MemoryPanel({
   );
   const placeholder = gt`Search notes, tasks, models, status or date`;
   return (
-    <div className="space-y-3 p-3 text-xs">
-      <Input
-        type="search"
-        size="compact"
-        placeholder={placeholder}
-        aria-label={placeholder}
-        value={search}
-        onChange={(event) => {
-          setSearch(event.target.value);
-          setLimit(10);
-        }}
-      />
-      {cwd ? (
-        <section className="space-y-2">
-          <p className="text-muted-foreground">
-            <T>
-              Notes stay on this device for this environment, thread and worktree. Add them to a
-              draft to share them.
-            </T>
+    <>
+      {browse ? (
+        <ProjectContextFiles threadRef={threadRef} cwd={cwd}>
+          <MemoryNote
+            storageKey={`skein.projectMemory.v1.${scope}.rules`}
+            threadRef={threadRef}
+            label={labels.rules}
+            query=""
+            instruction
+          />
+        </ProjectContextFiles>
+      ) : null}
+      <div className="space-y-3 p-3 text-xs">
+        <Input
+          type="search"
+          size="compact"
+          placeholder={placeholder}
+          aria-label={placeholder}
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setLimit(10);
+          }}
+        />
+        {cwd ? (
+          <section className="space-y-2">
+            <p className="text-muted-foreground">
+              <T>
+                Notes stay on this device for this environment, thread and worktree. Add them to a
+                draft to share them.
+              </T>
+            </p>
+            <p dir="ltr" className="select-text font-mono text-2xs wrap-anywhere">
+              {cwd}
+            </p>
+            {Object.entries(labels)
+              .filter(([kind]) => !browse || kind !== "rules")
+              .map(([kind, label]) => (
+                <MemoryNote
+                  key={kind}
+                  storageKey={`skein.projectMemory.v1.${scope}.${kind}`}
+                  threadRef={threadRef}
+                  label={label}
+                  query={query}
+                />
+              ))}
+          </section>
+        ) : (
+          <p>
+            <T>Choose a workspace to save notes.</T>
           </p>
-          <p dir="ltr" className="select-text font-mono text-2xs wrap-anywhere">
-            {cwd}
-          </p>
-          {Object.entries(labels).map(([kind, label]) => (
-            <MemoryNote
-              key={kind}
-              storageKey={`skein.projectMemory.v1.${scope}.${kind}`}
-              threadRef={threadRef}
-              label={label}
-              query={query}
-            />
-          ))}
+        )}
+        <section className="space-y-1 border-t border-border/60 pt-2">
+          <h3 className="font-medium">
+            <T>Task history</T> · {matches.length}
+          </h3>
+          <div role="list">
+            {matches.slice(0, limit).map((row) => (
+              <Fragment key={row.key}>
+                {row.sortTimeMs > 0 ? (
+                  <div className="pt-2 text-2xs text-muted-foreground">
+                    {new Date(row.sortTimeMs).toLocaleDateString()}
+                  </div>
+                ) : null}
+                {renderTask(row)}
+              </Fragment>
+            ))}
+          </div>
+          {matches.length > limit ? (
+            <Button size="xs" variant="ghost" onClick={() => setLimit(limit + 10)}>
+              <T>Show more</T>
+            </Button>
+          ) : null}
         </section>
-      ) : (
-        <p>
-          <T>Choose a workspace to save notes.</T>
-        </p>
-      )}
-      <section className="space-y-1 border-t border-border/60 pt-2">
-        <h3 className="font-medium">
-          <T>Task history</T> · {matches.length}
-        </h3>
-        <div role="list">
-          {matches.slice(0, limit).map((row) => (
-            <Fragment key={row.key}>
-              {row.sortTimeMs > 0 ? (
-                <div className="pt-2 text-2xs text-muted-foreground">
-                  {new Date(row.sortTimeMs).toLocaleDateString()}
-                </div>
-              ) : null}
-              {renderTask(row)}
-            </Fragment>
-          ))}
-        </div>
-        {matches.length > limit ? (
-          <Button size="xs" variant="ghost" onClick={() => setLimit(limit + 10)}>
-            <T>Show more</T>
-          </Button>
-        ) : null}
-      </section>
-    </div>
+      </div>
+    </>
   );
 }
 
 function MemoryNote({
+  instruction,
   storageKey,
   threadRef,
   label,
@@ -143,6 +162,7 @@ function MemoryNote({
   storageKey: string;
   threadRef: ScopedThreadRef;
   label: string;
+  instruction?: boolean;
   query: string;
 }) {
   const gt = useGT();
@@ -174,7 +194,7 @@ function MemoryNote({
     toastManager.add({ type: "success", title: gt`Added to draft` });
   }
   return (
-    <section className="space-y-1 border-t border-border/60 pt-2">
+    <section className={instruction ? "space-y-1" : "space-y-1 border-t border-border/60 pt-2"}>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <h3 className="font-medium">{label}</h3>
         {!edit ? (
@@ -211,6 +231,9 @@ function MemoryNote({
         </>
       ) : (
         <>
+          {instruction && !saved ? (
+            <p className="text-xs text-muted-foreground">{gt`Describe how to work on this project. Add saved rules to a draft to share them.`}</p>
+          ) : null}
           {saved ? (
             <p dir={textDirection(saved)} className="select-text whitespace-pre-wrap wrap-anywhere">
               {saved}

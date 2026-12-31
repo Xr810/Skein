@@ -1,3 +1,4 @@
+import { openProjectArtifact, type ProjectArtifact } from "../files/FilePreviewDialog";
 import { useAtomValue } from "@effect/atom-react";
 import { ProjectPanelContext } from "../RightPanelTabs";
 import { Input } from "../ui/input";
@@ -100,7 +101,6 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { useOpenThreadFamily } from "../ThreadRouteView";
-import { useProjectEntriesQuery, useProjectFileQuery } from "../files/projectFilesQueryState";
 import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
@@ -939,72 +939,6 @@ function SubagentRowItem(props: {
   );
 }
 
-function ProjectContext({
-  threadRef,
-  cwd,
-  branch,
-}: {
-  threadRef: ScopedThreadRef;
-  cwd: string;
-  branch: string | null;
-}) {
-  const m = useMessages();
-  const [selected, setSelected] = useState<string | null>(null);
-  const listing = useProjectEntriesQuery(threadRef.environmentId, cwd, "");
-  const references =
-    listing.data?.entries.filter(
-      (entry) =>
-        entry.kind === "file" &&
-        /^(?:AGENTS|CLAUDE|README|CONTRIBUTING|GEMINI)\.md$/i.test(entry.path),
-    ) ?? [];
-  const path = references.find((entry) => entry.path === selected)?.path ?? null;
-  const file = useProjectFileQuery(threadRef.environmentId, cwd, path, path !== null);
-  return (
-    <div className="max-h-64 space-y-2 overflow-auto px-3 pb-3 text-xs">
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        <FolderIcon aria-hidden className="size-3 shrink-0" />
-        <MiddleTruncate value={cwd} showTitle />
-      </div>
-      {branch ? (
-        <div className="flex items-center gap-1.5">
-          <GitBranchIcon aria-hidden className="size-3 shrink-0" />
-          <MiddleTruncate value={branch} showTitle />
-        </div>
-      ) : null}
-      {listing.error ??
-        (listing.isPending ? (
-          <T>Loading…</T>
-        ) : references.length === 0 ? (
-          m(msg("No files found."))
-        ) : null)}
-      <div className="flex flex-wrap gap-1">
-        {references.map((entry) => (
-          <Button
-            size="xs"
-            variant={entry.path === path ? "outline" : "ghost"}
-            key={entry.path}
-            aria-pressed={entry.path === path}
-            onClick={() => setSelected(entry.path === path ? null : entry.path)}
-          >
-            {entry.path}
-          </Button>
-        ))}
-      </div>
-      {path
-        ? (file.error ??
-          (file.data ? (
-            <pre className="select-text whitespace-pre-wrap wrap-anywhere">
-              {file.data.contents}
-              {file.data.truncated ? "…" : ""}
-            </pre>
-          ) : (
-            <T>Loading…</T>
-          )))
-        : null}
-    </div>
-  );
-}
-
 export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const configs = useServerConfigs();
   if (configs.get(threadRef.environmentId) === undefined) return null;
@@ -1138,26 +1072,34 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       if (!collapsed.has(group.section)) list.push(...group.rows);
     }
   }
-  const recentFiles = new Set<string>();
-  const filesFor = (row: ThreadSubagentOverviewRow) =>
-    cwd && currentThread && row.childShell?.projectId === currentThread.projectId
-      ? discussionFiles(row, cwd)
-      : [];
-  if (isOverview && section === "list" && !query && filter === "all") {
+  const [expandedFiles, setExpandedFiles] = useState(false);
+  const [fileSearch, setFileSearch] = useState("");
+  const [fileSource, setFileSource] = useState<ThreadId | null>(null);
+  const allFiles: ProjectArtifact[] = [];
+  const sources = new Map<ThreadId, string>();
+  if (isOverview && section === "list" && cwd && currentThread) {
     for (const row of overview.rows) {
-      for (const path of filesFor(row)) {
-        recentFiles.add(path);
-        if (recentFiles.size >= 6) break;
+      if (!row.childThreadId || row.childShell?.projectId !== currentThread.projectId) continue;
+      const title = row.childShell.title;
+      for (const path of discussionFiles(row, cwd)) {
+        sources.set(row.childThreadId, title);
+        allFiles.push({ source: row.childThreadId, title, path });
       }
-      if (recentFiles.size >= 6) break;
     }
   }
-  const fileButton = (path: string, compact: boolean) => (
+  const files = expandedFiles
+    ? allFiles.filter(
+        (f) =>
+          (!fileSource || f.source === fileSource) &&
+          (f.path + " " + f.title).toLowerCase().includes(fileSearch.trim().toLowerCase()),
+      )
+    : allFiles;
+  const fileButton = (file: ProjectArtifact, compact: boolean, items: ProjectArtifact[]) => (
     <button
-      key={path}
+      key={JSON.stringify([file.source, file.path])}
       type="button"
-      aria-label={path}
-      onClick={() => useRightPanelStore.getState().openFile(threadRef, path)}
+      aria-label={file.path}
+      onClick={() => openProjectArtifact(threadRef, items, items.indexOf(file))}
       className={cn(
         "flex min-w-0 shrink-0 gap-2 rounded-lg border border-border/70 bg-background p-2 text-xs hover:bg-accent",
         compact ? "max-w-full items-center" : "w-32 flex-col items-start shadow-xs",
@@ -1167,17 +1109,72 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         aria-hidden
         className={compact ? "size-3.5" : "my-2 size-6 text-muted-foreground"}
       />
-      <MiddleTruncate value={path} showTitle />
+      <MiddleTruncate value={file.path} showTitle />
+      {!compact && expandedFiles ? (
+        <span className="w-full truncate text-start text-muted-foreground">{file.title}</span>
+      ) : null}
     </button>
   );
-  const artifacts = recentFiles.size ? (
-    <div className="px-2 pt-3">
-      <p className="mb-2 text-xs text-muted-foreground">{gt`Artifacts`}</p>
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {[...recentFiles].map((path) => fileButton(path, false))}
+  const artifacts =
+    allFiles.length && !query && filter === "all" ? (
+      <div className="space-y-2 px-2 pt-3">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>
+            {gt`Artifacts`} · {allFiles.length}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              setExpandedFiles(!expandedFiles);
+              setFileSource(null);
+              setFileSearch("");
+            }}
+          >
+            {expandedFiles ? gt`Show less` : gt`View all`}
+          </Button>
+        </div>
+        {expandedFiles ? (
+          <>
+            <Input
+              type="search"
+              size="compact"
+              value={fileSearch}
+              onChange={(e) => setFileSearch(e.target.value)}
+              placeholder={gt`Search files`}
+              aria-label={gt`Search files`}
+            />
+            <Menu>
+              <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
+                {(fileSource && sources.get(fileSource)) || gt`All discussions`}
+                <ChevronDownIcon />
+              </MenuTrigger>
+              <MenuPopup>
+                <MenuItem onClick={() => setFileSource(null)}>{gt`All discussions`}</MenuItem>
+                {[...sources].map(([id, title]) => (
+                  <MenuItem key={id} onClick={() => setFileSource(id)}>
+                    {title}
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+          </>
+        ) : null}
+        <div
+          className={cn(
+            "flex gap-2 pb-1",
+            expandedFiles ? "max-h-72 flex-wrap overflow-auto" : "overflow-x-auto",
+          )}
+        >
+          {(expandedFiles ? files : files.slice(0, 6)).map((file) =>
+            fileButton(file, false, files),
+          )}
+          {files.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{gt`No files found.`}</p>
+          ) : null}
+        </div>
       </div>
-    </div>
-  ) : null;
+    ) : null;
   const summary = !isOverview ? null : section === "list" ? (
     <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-3 py-2">
       <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/70 px-2.5 py-1 text-muted-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring">
@@ -1260,15 +1257,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     <ProjectPlanning threadRef={threadRef} />
   ) : section === "memory" ? (
     cwd ? (
-      <div className="space-y-3 pt-4">
-        <ProjectContext
-          key={cwd}
-          cwd={cwd}
-          branch={currentThread?.branch ?? null}
-          threadRef={threadRef}
-        />
-        <ProjectMemory key={"memory:" + cwd} cwd={cwd} threadRef={threadRef} {...tasks} />
-      </div>
+      <ProjectMemory browse key={cwd} cwd={cwd} threadRef={threadRef} {...tasks} />
     ) : (
       <p className="p-4 text-sm text-muted-foreground">{m(msg("No files found."))}</p>
     )
@@ -1444,7 +1433,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
                           <SubagentRowItem row={item} />
                           {isOverview ? (
                             <div className="flex flex-wrap gap-1 pl-9 empty:hidden">
-                              {filesFor(item).map((path) => fileButton(path, true))}
+                              {allFiles
+                                .filter((file) => file.source === item.childThreadId)
+                                .map((file) => fileButton(file, true, allFiles))}
                             </div>
                           ) : null}
                         </>

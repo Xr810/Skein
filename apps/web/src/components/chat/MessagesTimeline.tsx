@@ -371,6 +371,7 @@ interface MessagesTimelineProps {
   skills?: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   mainChatReplyId?: MessageId | null;
+  projectLastVisit?: string | null;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -495,6 +496,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   skills = EMPTY_TIMELINE_SKILLS,
   runs: runsProp,
   mainChatReplyId,
+  projectLastVisit,
   anchorMessageId,
   onAnchorReady,
   onAnchorSizeChanged,
@@ -786,6 +788,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const [visit, setVisit] = useState({ key: listIdentityKey, at: projectLastVisit });
+  const boundary = visit.key === listIdentityKey ? visit.at : projectLastVisit;
+  if (visit.key !== listIdentityKey) setVisit({ key: listIdentityKey, at: projectLastVisit });
+  const firstUnreadRow = boundary
+    ? rows.find(
+        (row) =>
+          row.kind === "message" &&
+          !row.readyReply &&
+          (row.message.role === "assistant" || row.message.createdBy === "agent") &&
+          Date.parse(row.message.createdAt) > Date.parse(boundary),
+      )?.id
+    : undefined;
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1823,6 +1837,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
+            {firstUnreadRow === item.id ? (
+              <div className="my-4 flex items-center gap-3 text-xs font-medium text-info before:flex-1 before:border-t before:border-current/40 after:flex-1 after:border-t after:border-current/40">
+                <T>New messages</T>
+              </div>
+            ) : null}
             <TimelineRowContent row={item} />
           </AudioPreviewUnmountContext>
         </div>
@@ -1830,6 +1849,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     </TimelineRowCtx>
   );
   const listExtraData = {
+    firstUnreadRow,
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,

@@ -1488,6 +1488,59 @@ it("a confirmed sidebar rename shows the new title while the server is saving it
   );
 });
 
+it("pins project files and previews results alongside their source discussion", async () => {
+  await page.viewport(1400, 900);
+  const parent = threadWithHistory("main-chat-project-render", 1);
+  const worker = {
+    ...threadWithHistory("worker", 1),
+    delegatedSubagentOf: parent.id,
+    latestVisibleMessage: {
+      id: MessageId.make("files"),
+      role: "assistant" as const,
+      text: "[Report](report.md) [Notes](notes.md)",
+      updatedAt: DateTime.makeUnsafe("2026-03-18T00:00:00.000Z"),
+    },
+  };
+  using _environment = installFakeEnvironment([parent, worker], { acceptCommands: true });
+  using _entries = answerRpc(WS_METHODS.projectsListEntries, () =>
+    Effect.succeed({
+      entries: [
+        { kind: "directory", path: "docs" },
+        { kind: "file", path: "report.md" },
+        { kind: "file", path: "notes.md" },
+      ],
+      truncated: false,
+    }),
+  );
+  using _files = answerRpc(
+    WS_METHODS.projectsReadFile,
+    ({ relativePath }: { relativePath: string }) =>
+      Effect.succeed({
+        relativePath,
+        contents: "# Project report",
+        byteLength: 16,
+        truncated: false,
+        exists: true,
+      }),
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
+  await page.getByRole("button", { name: "Context", exact: true }).click();
+  await page.getByRole("button", { name: "Pin report.md", exact: true }).click();
+  await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "Context", exact: true }).click();
+  await page.getByRole("button", { name: "Unpin report.md", exact: true }).first().click();
+  await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "View all", exact: true }).click();
+  await page.getByRole("button", { name: "report.md", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByTestId("composer-editor")).toBeVisible();
+  (dialog.getByRole("button", { name: "Next file" }).element() as HTMLButtonElement).click();
+  await expect.element(dialog.getByText("notes.md", { exact: true }).first()).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(page.getByRole("searchbox", { name: "Search discussions" })).toBeVisible();
+});
+
 it("keeps a delegated reply separate from the parent draft across the overview", async () => {
   await page.viewport(1400, 900);
   const parent = threadWithHistory("main-chat-project-render", 1);
