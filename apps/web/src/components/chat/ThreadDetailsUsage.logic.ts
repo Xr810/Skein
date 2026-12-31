@@ -82,6 +82,13 @@ export function nextPoolReset(window: LimitPoolWindow, now: number) {
 
 type UsageWindow = ServerProviderUsageWindow | LimitPoolWindow;
 
+export function collapsedUsagePeriod(
+  driver: ServerProvider["driver"] | undefined,
+  window: Pick<UsageWindow, "kind">,
+) {
+  return driver === "cursor" && window.kind !== "other" ? window.kind : null;
+}
+
 function windowMinutes(window: UsageWindow) {
   const duration =
     "members" in window

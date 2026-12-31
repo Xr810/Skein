@@ -50,6 +50,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
+  collapsedUsagePeriod,
   nextPoolReset,
   poolSources,
   poolResetCredits,
@@ -206,9 +207,20 @@ export function ThreadDetailsUsage({
         {groups.map(({ key, first, primary, ordered, credits }) => {
           const { driver, accountLabel } = first;
           const { pool } = primary;
-          const label =
+          const providerName =
             (driver === provider?.driver && !pool && provider?.displayName?.trim()) ||
             (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
+          const label =
+            driver === "cursor" && providerName === "Grok Build" ? "Grok" : providerName;
+          const period = collapsedUsagePeriod(driver, first.window);
+          const compactLabel =
+            period === "monthly"
+              ? gt`Monthly`
+              : period === "weekly"
+                ? gt`Weekly`
+                : period === "session"
+                  ? gt`Session`
+                  : primary.window.label;
           const count = pool?.columns.length ?? 1;
           const multiple = ordered.length > 1 || count > 1;
           const expanded = collapsed[key] === false;
@@ -223,7 +235,11 @@ export function ThreadDetailsUsage({
               className="col-span-3 min-w-0"
             >
               <CollapsibleTrigger className="group/limits relative flex w-full items-center rounded-md text-start outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                <LimitBar reading={primary} headingOnly={expanded && multiple}>
+                <LimitBar
+                  caption={expanded ? primary.window.label : compactLabel}
+                  reading={primary}
+                  headingOnly={expanded && multiple}
+                >
                   {driver ? (
                     <ProviderInstanceIcon
                       driverKind={driver}
@@ -428,16 +444,18 @@ function limitValueColor(tone: UsageTone) {
 }
 
 function LimitBar({
+  caption,
   reading,
   headingOnly,
   children,
 }: {
   readonly reading: ReturnType<typeof limitReading>;
+  readonly caption: string;
   readonly headingOnly: boolean;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const { window, left, tone, timeLeft, ahead } = reading;
+  const { left, tone, timeLeft, ahead } = reading;
   if (headingOnly) {
     return (
       <span className="flex min-h-8 min-w-0 items-center gap-1.5 ps-2 pe-7 text-xs font-medium">
@@ -468,7 +486,7 @@ function LimitBar({
       ) : null}
       <span className="relative flex min-w-0 items-center gap-1.5 text-foreground/80">
         {children}
-        <span className="truncate">{window.label}</span>
+        <span className="truncate">{caption}</span>
       </span>
       <span
         className={cn(

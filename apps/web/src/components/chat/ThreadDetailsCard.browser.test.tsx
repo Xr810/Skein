@@ -184,8 +184,8 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     ]),
     makeProvider("cursor", [
       makeUsageWindow({
-        id: "cursor-models",
-        kind: "session",
+        id: "autoPercentUsed",
+        kind: "monthly",
         label: "Cursor Models",
         usedPercent: 10,
       }),
@@ -387,7 +387,11 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     await expect.element(screen.getByText("localhost:3000")).toBeVisible();
     await expect.element(screen.getByText("Codex", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("Grok Build", { exact: true })).toBeVisible();
+    const grok = screen.getByRole("button", { name: /Grok/ });
+    await expect.element(grok).toHaveAccessibleName(/Grok Monthly/);
+    await grok.click();
+    await expect.element(screen.getByText("Cursor Models", { exact: true })).toBeVisible();
+    await grok.click();
     await expect.element(screen.getByText("OpenCode", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Antigravity", { exact: true })).toBeVisible();
     const agy = screen.getByRole("button", { name: /Antigravity/ });
