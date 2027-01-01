@@ -6,6 +6,7 @@ import {
   projectMessageBody,
   projectEditText,
   taskSnapshotKey,
+  findTaskReview,
 } from "./projectPlan.ts";
 import { v2ThreadShell } from "./state/orchestrationV2TestFixtures.ts";
 
@@ -48,6 +49,8 @@ it("keeps main-chat scheduling instructions exclusive to eligible root turns and
   expect(wire).toContain("[主对话调度职责]");
   expect(wire).toContain("delegate_task");
   expect(wire).toContain("t3_thread_send");
+  expect(wire).toContain("bindToCurrentThread=true");
+  expect(wire).toContain("直接 delegate_task 派新 Agent");
   expect(wire).not.toContain("[项目协作偏好]");
   expect(projectTurnText(wire, {}, main, "default")).toBe(wire);
   expect(projectMessageBody(wire)).toBe(body);
@@ -92,4 +95,26 @@ it("matches progress across turns only for a complete set of distinct scoped ste
   expect(taskSnapshotKey([train, train])).toBeNull();
   expect(taskSnapshotKey([train, { text: "[task:job8/report] Compare results" }])).toBeNull();
   expect(taskSnapshotKey([train, { text: "Compare results" }])).toBeNull();
+});
+
+it("keeps a paused agent review attached to its own main chat and batch", () => {
+  const review = {
+    id: "server-id",
+    threadId: "main-chat-a",
+    threadMode: "continue",
+    creationSource: "mcp",
+    title: "Skein · job7",
+    prompt: "[skein-review:job7] read progress",
+    enabled: false,
+  };
+  const tasks = [
+    { ...review, threadId: "main-chat-b" },
+    { ...review, prompt: "unrelated" },
+    review,
+  ];
+  expect(findTaskReview(tasks, "main-chat-a", "job7", "manual")).toBe(review);
+  expect(findTaskReview(tasks, "main-chat-a", "job8", "manual")).toBeUndefined();
+  expect(
+    findTaskReview([{ ...review, threadMode: "new_thread" }], "main-chat-a", "job7", "manual"),
+  ).toBeUndefined();
 });

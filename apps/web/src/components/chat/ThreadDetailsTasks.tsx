@@ -4,6 +4,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
+  findTaskReview,
   taskIdentity,
   taskSnapshotKey,
   taskReviewPrompt,
@@ -163,8 +164,9 @@ function TaskReview({
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     label: "pause progress review",
   });
-  const id = ScheduledTaskId.make(`scheduled-task:skein:${threadId}:${batch}`);
-  const task = query.data?.tasks.find((entry) => entry.id === id);
+  const manualId = ScheduledTaskId.make(`scheduled-task:skein:${threadId}:${batch}`);
+  const task = findTaskReview(query.data?.tasks ?? [], threadId, batch, manualId);
+  const id = task?.id ?? manualId;
   const bound = task?.threadId === threadId && task.threadMode === "continue";
   const latest = findLatestTaskList(projection ?? null);
   const stop =
@@ -254,7 +256,14 @@ function TaskSteps({
                 taskIdentity(worker.title ?? "")?.key === identity.key,
             )
           : undefined;
-        const worker = matches?.length === 1 ? matches[0] : undefined;
+        const active = matches?.filter(
+          (worker) =>
+            worker.status === "running" ||
+            worker.status === "pending" ||
+            worker.status === "waiting",
+        );
+        const worker =
+          active?.length === 1 ? active[0] : matches?.length === 1 ? matches[0] : undefined;
         return (
           <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1.5 leading-5">
             <span
