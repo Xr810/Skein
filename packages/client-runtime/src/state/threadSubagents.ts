@@ -494,12 +494,33 @@ export function projectTaskDetail(row: ThreadSubagentOverviewRow): string | null
   return subagentDetailPreview({ status, result: message.text });
 }
 
-export function discussionFiles(row: ThreadSubagentOverviewRow, cwd: string): string[] {
+export function discussionFileHistory(
+  projection: Pick<Projection, "runs" | "subagents"> | null,
+  cwd: string,
+) {
+  const files = new Map<ThreadId, Set<string>>();
+  for (const agent of partitionProjectionSubagents(projection).eligible) {
+    const id = agent.childThreadId;
+    if (!id || agent.remoteChild || agent.status !== "completed" || !agent.result) continue;
+    const paths = projectFileLinks(agent.result, cwd);
+    if (!paths.length) continue;
+    const entries = files.get(id) ?? new Set<string>();
+    for (const path of paths) entries.add(path);
+    files.set(id, entries);
+  }
+  return files;
+}
+
+export function discussionFiles(
+  row: ThreadSubagentOverviewRow,
+  cwd: string,
+  previous?: ReadonlySet<string>,
+): string[] {
   const shell = row.childShell;
   if (!shell || row.subagent?.remoteChild || (shell.worktreePath && shell.worktreePath !== cwd))
     return [];
   const preview = projectTaskDetail(row);
-  if (!preview) return [];
+  if (!preview) return [...(previous ?? [])];
   const result = isTerminalSubagentStatus(row.status)
     ? row.subagent?.result
     : row.subagent?.progress;
@@ -508,7 +529,8 @@ export function discussionFiles(row: ThreadSubagentOverviewRow, cwd: string): st
     message?.role === "assistant" &&
     dateTimeMillis(message.updatedAt) >=
       Math.max(dateTimeMillis(row.startedAt), dateTimeMillis(shell.latestRunRequestedAt));
-  return projectFileLinks(result?.trim() || (fresh ? message.text : preview), cwd);
+  const current = projectFileLinks(result?.trim() || (fresh ? message.text : preview), cwd);
+  return previous ? [...new Set([...current, ...previous])] : current;
 }
 
 export function projectFileLinks(detail: string, cwd: string): string[] {

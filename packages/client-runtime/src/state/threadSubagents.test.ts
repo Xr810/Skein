@@ -17,6 +17,7 @@ import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   projectDiscussionGroups,
   discussionFiles,
+  discussionFileHistory,
   projectTaskSection,
   projectTaskDetail,
   deriveThreadSubagentsOverview,
@@ -452,6 +453,28 @@ describe("deriveThreadSubagentsOverview", () => {
         },
         shells: [{ ...shell, ...changes }],
       }).rows[0]!;
+    const history = discussionFileHistory(
+      {
+        runs: [finishedRun],
+        subagents: [
+          subagent({
+            id: "first",
+            childThreadId,
+            status: "completed",
+            result: "[report](docs/report.md)",
+          }),
+          subagent({ id: "followup", childThreadId, status: "completed", result: "Confirmed" }),
+          subagent({ id: "another", status: "completed", result: "[other](other.txt)" }),
+        ],
+      },
+      "/repo",
+    );
+    expect(discussionFiles(task({}), "/repo", history.get(childThreadId))).toEqual([
+      "docs/report.md",
+    ]);
+    expect(
+      discussionFiles(task({ worktreePath: "/other" }), "/repo", history.get(childThreadId)),
+    ).toEqual([]);
     const attention = task({
       activityRunStatus: "waiting",
       pendingRuntimeRequest: {

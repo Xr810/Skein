@@ -1,7 +1,7 @@
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import {
   isAttachmentOnlyBootstrapPrompt,
-  isImageReferencesOnly,
+  replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
@@ -65,7 +65,7 @@ export function projectTurnText(
     (thread !== "new" && !isProjectRoot(thread)) ||
     mode === "plan"
   )
-    return text;
+    return projectMessageBody(text);
   const preference =
     thread !== "new" && thread.id && isMainChatThread(thread.id)
       ? mainChatPreference
@@ -75,19 +75,22 @@ export function projectTurnText(
 
 export function projectEditText(text: string, previous: string | undefined) {
   const preference = previous && projectPreference(previous);
-  return preference ? withProjectPreference(text, preference) : text;
+  return preference ? withProjectPreference(text, preference) : projectMessageBody(text);
 }
 
 function withProjectPreference(input: string, preference: string) {
   const text = projectMessageBody(input);
+  const prompt = text.trim().replace(/^Ultrathink:\s*/i, "");
   if (
-    text.endsWith(planOnly) ||
-    text.includes(continueChild) ||
-    !text.trim() ||
-    text.trimStart().startsWith("/") ||
-    isAttachmentOnlyBootstrapPrompt(text) ||
-    isImageReferencesOnly(text) ||
-    text.length + preference.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+    !prompt ||
+    prompt.startsWith("/") ||
+    prompt.endsWith(planOnly) ||
+    prompt.includes(continueChild) ||
+    text.length + preference.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
+    isAttachmentOnlyBootstrapPrompt(prompt) ||
+    !replaceComposerContextReferences(prompt, ({ kind, source }) =>
+      kind === "image" || kind === "file" ? "" : source,
+    ).trim()
   )
     return text;
   return text + preference;

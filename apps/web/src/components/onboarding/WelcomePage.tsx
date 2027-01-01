@@ -1838,6 +1838,7 @@ function useProjectImport({
             }
             continue;
           }
+          projectId = result.value.id;
         }
 
         if (!hasAccess()) {

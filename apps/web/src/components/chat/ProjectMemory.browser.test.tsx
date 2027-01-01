@@ -29,6 +29,17 @@ it("isolates local notes and only appends to the original draft on request", asy
   await screen.getByRole("button", { name: "Edit" }).first().click();
   await screen.getByRole("textbox", { name: "Project rules" }).fill("Use local fixtures");
   await screen.getByRole("button", { name: "Save" }).click();
+  const search = screen.getByRole("searchbox");
+  await search.fill("unmatched");
+  await expect.element(note).not.toBeInTheDocument();
+  await search.fill("FIXTURES");
+  await expect.element(note).toBeVisible();
+  await screen.getByRole("button", { name: "Edit" }).click();
+  await screen.getByRole("textbox", { name: "Project rules" }).fill("Updated fixtures");
+  await screen.getByRole("button", { name: "Save" }).click();
+  await expect.element(screen.getByText("Updated fixtures")).toBeVisible();
+  await screen.getByRole("button", { name: "Undo" }).click();
+  await expect.element(note).toBeVisible();
   await screen.rerender(panel("/two"));
   await expect.element(note).not.toBeInTheDocument();
   await screen.rerender(

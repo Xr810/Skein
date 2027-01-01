@@ -77,6 +77,11 @@ function accountKey(provider: ServerProvider) {
 
 type Report = { source: string; account: string; limits: ServerProviderUsageLimits };
 
+function reportTime(limits: ServerProviderUsageLimits, now: number) {
+  const time = Date.parse(limits.checkedAt);
+  return time <= now + 60_000 ? time : -Infinity;
+}
+
 function readUsage(report: Report, driver: string, model: string, now: number) {
   const { source, account, limits } = report;
   const windows = planUsageWindows(driver, limits.windows);
@@ -91,10 +96,9 @@ function readUsage(report: Report, driver: string, model: string, now: number) {
       (!w.resetsAt || Date.parse(w.resetsAt) > now),
   );
   const tightest = applicable.sort((a, b) => b.usedPercent - a.usedPercent)[0];
-  const age = now - Date.parse(limits.checkedAt);
+  const age = now - reportTime(limits, now);
   const stale =
     !Number.isFinite(age) ||
-    age < -60_000 ||
     age >= 15 * 60_000 ||
     Boolean(limits.unavailable || limits.needsUsageAccess || !tightest);
   return {
@@ -130,10 +134,7 @@ export function projectModelCatalog(
     accounts.set(snapshot.instanceId, key);
     const previous = latest.get(key);
     const limits = snapshot.usageLimits;
-    if (
-      limits &&
-      (!previous || Date.parse(limits.checkedAt) > Date.parse(previous.limits.checkedAt))
-    ) {
+    if (limits && (!previous || reportTime(limits, now) > reportTime(previous.limits, now))) {
       latest.set(key, {
         source: displayName,
         account: snapshot.auth.email ?? snapshot.auth.label ?? displayName,

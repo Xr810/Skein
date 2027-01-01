@@ -1,4 +1,10 @@
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
+import { ThreadUnreadDot } from "../ThreadUnreadDot";
+import {
+  scopedProjectKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { isProjectMainChat } from "@t3tools/client-runtime/state/thread-list";
 import {
   threadRuntimeIsActive,
@@ -63,7 +69,7 @@ function ProjectDirectory({ threadRef, groups, onOpen, onContextMenu }: Props) {
   const [limit, setLimit] = useState(30);
   const { environmentLabelById } = useEnvironmentLookups();
   const projects = groups.flatMap((group) =>
-    group.isScratch ? [] : group.memberProjects.map((p) => ({ p, group })),
+    group.memberProjects.filter((p) => !p.isScratch).map((p) => ({ p, group })),
   );
   const shells = useQuietThreadShells();
   const connected = new Set(useConnectedEnvironmentIds());
@@ -85,17 +91,16 @@ function ProjectDirectory({ threadRef, groups, onOpen, onContextMenu }: Props) {
         )
       )
         return [];
-      const attention =
-        thread.hasPendingApprovals || thread.hasPendingUserInput || !!thread.pendingSubagentRequest;
+      const attention = resolveThreadRequest(thread) !== null;
       const active =
         threadRuntimeIsActive(thread.runtime) ||
         !!thread.runningSubagentCount ||
         !!thread.remoteWorking;
-      return [{ group, key, thread, p, env, attention, active }];
+      return [{ group, key, thread, p, env, attention, active, pinned: p.pinnedAt != null }];
     })
     .sort(
       (a, b) =>
-        Number(b.group.pinned) - Number(a.group.pinned) ||
+        Number(b.pinned) - Number(a.pinned) ||
         Number(b.attention) - Number(a.attention) ||
         Number(b.active ?? false) - Number(a.active ?? false) ||
         b.thread.updatedAt.localeCompare(a.thread.updatedAt),
@@ -116,7 +121,7 @@ function ProjectDirectory({ threadRef, groups, onOpen, onContextMenu }: Props) {
         <T>Visible projects with a main conversation</T> · {results.length}
       </p>
       {[true, false].map((pinned) => {
-        const rows = results.slice(0, limit).filter((r) => r.group.pinned === pinned);
+        const rows = results.slice(0, limit).filter((r) => r.pinned === pinned);
         return rows.length ? (
           <details open key={String(pinned)}>
             <summary className="cursor-pointer py-1 text-muted-foreground">
@@ -134,7 +139,15 @@ function ProjectDirectory({ threadRef, groups, onOpen, onContextMenu }: Props) {
                   onContextMenu={(event) => {
                     event.preventDefault();
                     onContextMenu(
-                      group,
+                      {
+                        ...group,
+                        ...p,
+                        displayName: p.title,
+                        groupedProjectCount: 1,
+                        memberProjects: [p],
+                        memberProjectRefs: [scopeProjectRef(p.environmentId, p.id)],
+                        pinned,
+                      },
                       { x: event.clientX, y: event.clientY },
                       contextMenuSourceOf(event),
                     );
@@ -143,8 +156,9 @@ function ProjectDirectory({ threadRef, groups, onOpen, onContextMenu }: Props) {
                   onClick={() => onOpen(thread)}
                 >
                   <span className="flex items-center justify-between gap-2">
-                    <ProjectFavicon project={group} className="size-4 shrink-0" />
+                    <ProjectFavicon project={p} className="size-4 shrink-0" />
                     <strong className="min-w-0 flex-1 truncate">{p.title}</strong>
+                    <ThreadUnreadDot threadRef={scopeThreadRef(thread.environmentId, thread.id)} />
                     {current ? (
                       gt`Current project`
                     ) : (

@@ -54,6 +54,21 @@ it("keeps main-chat scheduling instructions exclusive to eligible root turns and
   const nested = { ...main, lineage: { ...main.lineage, parentThreadId: child.id } };
   expect(projectTurnText(body, {}, nested, "default")).toBe(body);
   expect(projectTurnText(body, {}, main, "plan")).toBe(body);
+  expect(projectTurnText(wire, {}, nested, "default")).toBe(body);
+  expect(projectTurnText(wire, {}, main, "plan")).toBe(body);
+  expect(projectEditText(wire, undefined)).toBe(body);
+  const file = "[a.txt](t3-context://v1/file/ctx_1)";
+  const image = "![b.png](t3-context://v1/image/ctx_2)";
+  for (const draft of [
+    file,
+    file + "\n" + image,
+    "Ultrathink: " + image,
+    "本轮不得执行任务、修改文件或派发子任务。  \n",
+  ]) {
+    expect(projectTurnText(draft, {}, main, "default")).toBe(draft);
+    expect(projectEditText(draft, wire)).toBe(draft);
+  }
+  expect(projectTurnText(file + body, {}, main, "default")).toBe(file + wire);
   const suffixLength = wire.length - body.length;
   const tooLong = "x".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS - suffixLength + 1);
   for (const text of ["/compact", tooLong]) {

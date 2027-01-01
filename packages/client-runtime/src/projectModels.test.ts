@@ -45,6 +45,17 @@ describe("project model routing", () => {
     const entries = [entry("a", 10, 100), entry("b", 2, 10)];
     const catalog = projectModelCatalog(environmentId, entries, [], [], now);
     expect(catalog.map((m) => m.usage?.remainingPercent)).toEqual([90, null, 90, null]);
+    const future = entry("future", -5, 100);
+    for (const duplicates of [
+      [future, ...entries],
+      [...entries, future],
+    ]) {
+      expect(
+        projectModelCatalog(environmentId, duplicates, [], [], now)
+          .filter((m) => m.model === "one")
+          .map((m) => m.usage?.remainingPercent),
+      ).toEqual([90, 90, 90]);
+    }
     expect(new Set(catalog.map((m) => m.key)).size).toBe(4);
     expect(catalog.map((m) => m.key).join()).not.toContain("shared-profile");
     expect(
@@ -75,6 +86,11 @@ describe("project model routing", () => {
     difficulty: "hard",
   } as const;
   it("waits for an unavailable manual choice and falls back when versions differ", () => {
+    expect(recommendProjectModel({ ...input, manualKey: models[0]!.key })).toMatchObject({
+      choice: models[0],
+      mode: "manual",
+      reasons: ["manual"],
+    });
     expect(recommendProjectModel({ ...input, manualKey: "gone" })).toMatchObject({
       choice: null,
       mode: "unavailable",

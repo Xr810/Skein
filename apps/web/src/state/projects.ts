@@ -25,6 +25,10 @@ import { startMainChat } from "./mainChat";
 import type { AtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Stream from "effect/Stream";
+import * as Predicate from "effect/Predicate";
+import { findExistingAddProject } from "@t3tools/client-runtime/operations/projects";
 
 export const environmentProjects = createEnvironmentProjectAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
@@ -108,11 +112,47 @@ function withMainChat<W extends { readonly environmentId: EnvironmentId }, A, E>
 const commands = createProjectEnvironmentAtoms(connectionAtomRuntime, {
   projectAtom: environmentProjects.projectAtom,
 });
+const createWithMainChat = withMainChat(commands.create, (project, target) =>
+  project.id === target.input.projectId ? project.id : null,
+);
+
+// A second window may reach the server before the first window's project reaches its shell.
+const openFolder: typeof commands.create = {
+  ...createWithMainChat,
+  run: (registry, target) =>
+    createWithMainChat.run(registry, target).pipe(
+      Effect.catchIf(
+        (error) =>
+          Predicate.isTagged(error, "ProjectMutationError") &&
+          "cause" in error &&
+          error.cause instanceof Error &&
+          error.cause.name === "ProjectConflictError",
+        (error) =>
+          AtomRegistry.toStream(registry, environmentProjects.projectsAtom).pipe(
+            Stream.map((projects) =>
+              findExistingAddProject({
+                projects: projects.filter((p) => !p.archivedAt && !p.isScratch),
+                environmentId: target.environmentId,
+                path: target.input.workspaceRoot,
+              }),
+            ),
+            Stream.filter(Predicate.isNotNull),
+            Stream.runHead,
+            Effect.timeoutOption("3 seconds"),
+            Effect.map(Option.flatten),
+            Effect.flatMap(
+              Option.match({
+                onSome: (project) => Effect.succeed({ ...project, deletedAt: null }),
+                onNone: () => Effect.fail(error),
+              }),
+            ),
+          ),
+      ),
+    ),
+};
 export const projectEnvironment = {
   ...commands,
-  create: withMainChat(commands.create, (project, target) =>
-    project.id === target.input.projectId ? project.id : null,
-  ),
+  create: openFolder,
   createFromThread: withMainChat(commands.createFromThread, (project) => project.projectId),
   createNew: withMainChat(commands.createNew, (project) => project.projectId),
 };

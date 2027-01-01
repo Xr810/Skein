@@ -1,5 +1,5 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { SideChatParentPanel } from "../../lib/sideChatPane";
+import { isInSideChatPane, type SideChatParentPanel } from "../../lib/sideChatPane";
 import SideThreadPane from "../chat/SideThreadPane";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -101,7 +101,8 @@ function passFindToCode(
   { target, currentTarget, nativeEvent }: ReactKeyboardEvent<HTMLElement>,
   keybindings: ResolvedKeybindingsConfig,
 ) {
-  const viewer = currentTarget.querySelector("diffs-container");
+  if (isInSideChatPane(target)) return;
+  const viewer = currentTarget.querySelector("diffs-container:not([data-side-chat-pane] *)");
   const code = viewer?.shadowRoot?.querySelector("[data-content]");
   if (!code || !isElementOfAnyWindow(target) || !currentTarget.contains(target)) return;
   if (viewer?.contains(target) || nativeEvent.defaultPrevented) return;

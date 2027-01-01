@@ -9,13 +9,19 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { act, render, stubGlobal } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
-import { toastManager } from "./ui/toast";
+import { ToastProvider, toastManager } from "./ui/toast";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId } from "../composerDraftStore";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { filesystemEnvironment } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { sourceControlEnvironment } from "../state/sourceControl";
+import { ProjectCloneToastCoordinator } from "./ProjectCloneToastCoordinator";
+import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
+import { markMainChatClone, isPendingMainChatClone } from "../state/mainChat";
+import { threadEnvironment } from "../state/threads";
+import * as Atom from "effect/reactivity/Atom";
+import * as Effect from "effect/Effect";
 
 const createdProject = {
   _tag: "Success",
@@ -29,6 +35,8 @@ const scopes = vi.hoisted(() => ({
   lookupRepository: vi.fn(),
   hasRemote: false,
   projects: [] as EnvironmentProject[],
+  clones: [] as ProjectCloneSnapshot[],
+  retryClone: vi.fn(),
   remoteProviders: [] as ServerProvider[],
   browse: vi.fn().mockResolvedValue({ _tag: "Success", value: { entries: [] } }),
   moveWorkspace: vi.fn().mockResolvedValue({ _tag: "Success" }),
@@ -48,6 +56,8 @@ const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = 
   scopes.sourceControl = sourceControl;
   scopes.hasRemote = false;
   scopes.projects = [];
+  scopes.clones = [];
+  scopes.retryClone.mockReset().mockResolvedValue({ _tag: "Success" });
   scopes.remoteProviders = [];
   scopes.browse.mockClear();
   scopes.moveWorkspace.mockClear();
@@ -101,13 +111,15 @@ vi.mock("../connection/useDesktopLocalBootstraps", () => ({ useDesktopLocalBoots
 vi.mock("../state/use-atom-command", () => ({
   // The add-project destination step starts a clone and follows its project id.
   useAtomCommand: (command: unknown) =>
-    command === projectEnvironment.createNew
-      ? scopes.createNewProject
-      : command === projectEnvironment.create
-        ? scopes.addProject
-        : command === projectEnvironment.moveThreadWorkspace
-          ? scopes.moveWorkspace
-          : async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
+    command === sourceControlEnvironment.retryProjectClone
+      ? scopes.retryClone
+      : command === projectEnvironment.createNew
+        ? scopes.createNewProject
+        : command === projectEnvironment.create
+          ? scopes.addProject
+          : command === projectEnvironment.moveThreadWorkspace
+            ? scopes.moveWorkspace
+            : async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
 }));
 vi.mock("../state/use-atom-query-runner", () => ({
   // Doubles as the add-project folder scan, which finds nothing to track.
@@ -116,6 +128,7 @@ vi.mock("../state/use-atom-query-runner", () => ({
 }));
 vi.mock("../state/environments", async (original) => ({
   ...(await original<typeof import("../state/environments")>()),
+  useEnvironmentIdentities: () => [{ environmentId: "local" }],
   useEnvironments: () => ({
     environments: [
       {
@@ -153,6 +166,10 @@ vi.mock("../state/environments", async (original) => ({
       ["local", []],
       ["remote", scopes.remoteProviders],
     ]),
+}));
+vi.mock("../state/projectClones", async (original) => ({
+  ...(await original<typeof import("../state/projectClones")>()),
+  useEnvironmentProjectClones: () => scopes.clones,
 }));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
@@ -215,20 +232,137 @@ async function submitProjectAdd(source: string, input: string, draftId?: DraftId
 
 const environmentId = EnvironmentId.make("local");
 
+const demo: EnvironmentProject = {
+  id: ProjectId.make("demo"),
+  environmentId,
+  title: "demo",
+  workspaceRoot: "/workspace/demo",
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt: "2026-12-13T00:00:00.000Z",
+  updatedAt: "2026-12-13T00:00:00.000Z",
+};
+
+it("reopens a known folder without creating a project or backfilling a main chat", async () => {
+  setup();
+  scopes.projects = [demo];
+  using launch = vi.spyOn(threadEnvironment.startTurn, "run");
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await submitProjectAdd("Local folder", demo.workspaceRoot);
+  expect(scopes.openDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ environmentId, projectId: demo.id }),
+  );
+  expect(scopes.addProject).not.toHaveBeenCalled();
+  expect(launch).not.toHaveBeenCalled();
+});
+
+it("opens the folder under the id returned when a different window won creation", async () => {
+  setup();
+  scopes.projects = [];
+  scopes.addProject.mockResolvedValueOnce({ _tag: "Success", value: demo });
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await submitProjectAdd("Local folder", demo.workspaceRoot);
+  expect(scopes.addProject).toHaveBeenCalledOnce();
+  expect(scopes.openDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ environmentId, projectId: demo.id }),
+  );
+});
+
+it("opens the project returned by New project after it synchronizes", async () => {
+  setup();
+  const projectId = ProjectId.make(createdProject.value.projectId);
+  scopes.waitForProject.mockResolvedValue({
+    ...demo,
+    id: projectId,
+    workspaceRoot: createdProject.value.workspaceRoot,
+  });
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await submitProjectAdd("New project", "new-project");
+  expect(scopes.createNewProject).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { name: "new-project" },
+  });
+  expect(scopes.openDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ environmentId, projectId }),
+  );
+});
+
+it("launches and pins once after a failed clone is retried and completes", async () => {
+  setup();
+  const ref = { environmentId, projectId: demo.id };
+  const clone: ProjectCloneSnapshot = {
+    projectId: demo.id,
+    remoteUrl: "https://example.com/demo.git",
+    destinationPath: demo.workspaceRoot,
+    repository: null,
+    phase: "failed",
+    stage: "connecting",
+    percent: null,
+    detail: null,
+    error: "offline",
+    startedAt: demo.createdAt,
+    endedAt: demo.updatedAt,
+    sequence: 1,
+  };
+  scopes.clones = [clone];
+  using _providers = vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(
+    Atom.make<ReadonlyArray<ServerProvider>>([
+      {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: demo.createdAt,
+        version: null,
+        models: [{ slug: "claude-opus-5-6", name: "Opus", isCustom: false, capabilities: {} }],
+        skills: [],
+        slashCommands: [],
+      },
+    ]),
+  );
+  using launch = vi
+    .spyOn(threadEnvironment.startTurn, "run")
+    .mockReturnValue(Effect.succeed({ sequence: 1 }));
+  using pin = vi
+    .spyOn(threadEnvironment.pin, "run")
+    .mockReturnValue(Effect.succeed({ sequence: 2 }));
+  markMainChatClone(ref);
+  const ui = () => (
+    <ToastProvider>
+      <ProjectCloneToastCoordinator />
+    </ToastProvider>
+  );
+  await using screen = await render(ui());
+  await page.getByRole("button", { name: "Retry" }).click();
+  expect(scopes.retryClone).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { projectId: demo.id },
+  });
+  expect(isPendingMainChatClone(ref)).toBe(true);
+  expect(launch).not.toHaveBeenCalled();
+  const retry = { ...clone, startedAt: "2026-12-13T00:01:00.000Z", error: null };
+  scopes.clones = [{ ...retry, phase: "running", endedAt: null, sequence: 2 }];
+  await screen.rerender(ui());
+  expect(launch).not.toHaveBeenCalled();
+  scopes.clones = [{ ...retry, phase: "done", endedAt: "2026-12-13T00:02:00.000Z", sequence: 3 }];
+  await screen.rerender(ui());
+  expect(isPendingMainChatClone(ref)).toBe(false);
+  scopes.clones = [...scopes.clones];
+  await screen.rerender(ui());
+  expect(launch).toHaveBeenCalledOnce();
+  expect(pin).toHaveBeenCalledOnce();
+  expect(launch.mock.calls[0]?.[1]).toMatchObject({
+    environmentId,
+    input: { bootstrap: { createThread: { projectId: ref.projectId, title: "主对话" } } },
+  });
+  expect(pin.mock.calls[0]?.[1].input.threadId).toBe(launch.mock.calls[0]?.[1].input.threadId);
+});
+
 it("rejects a picked POSIX folder whose name ends in a space instead of adding its sibling", async () => {
   setup();
-  scopes.projects = [
-    {
-      id: ProjectId.make("demo"),
-      environmentId,
-      title: "demo",
-      workspaceRoot: "/workspace/demo",
-      defaultModelSelection: null,
-      scripts: [],
-      createdAt: "2026-12-13T00:00:00.000Z",
-      updatedAt: "2026-12-13T00:00:00.000Z",
-    },
-  ];
+  scopes.projects = [demo];
   using _bridge = stubGlobal("desktopBridge", {
     getWslState: async () => null,
     pickFolder: async () => "/workspace/demo ",

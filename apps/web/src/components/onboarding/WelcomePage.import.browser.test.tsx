@@ -263,7 +263,7 @@ function recordProject({ environmentId, input }: CreateProjectInput) {
     ...appAtomRegistry.get(projectsAtom()),
     { id: input.projectId, environmentId, workspaceRoot: input.workspaceRoot },
   ]);
-  return AsyncResult.success(undefined);
+  return AsyncResult.success({ id: input.projectId });
 }
 
 // Resolves once the project reaches the mocked projects atom; the real helper's timeout is
@@ -419,7 +419,16 @@ it("completes accepted imports when permission is revoked after the final server
   expect(state.createProject).toHaveBeenCalledOnce();
   expect(state.importThreads).toHaveBeenCalledOnce();
   expect(state.completeOnboarding).toHaveBeenCalledOnce();
-  expect(state.onDone).toHaveBeenCalledOnce();
+  const [created] = appAtomRegistry.get(projectsAtom());
+  expect(created?.id).toBeTruthy();
+  expect(state.onDone).toHaveBeenCalledExactlyOnceWith({
+    environmentId: primaryId,
+    projectId: created?.id,
+  });
+  expect(state.importThreads).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: { projectId: created?.id, expectedWorkspaceRoot: "/projects/first" },
+  });
 });
 
 it("leaves the Settings import with Back or Escape without importing or finishing setup", async () => {

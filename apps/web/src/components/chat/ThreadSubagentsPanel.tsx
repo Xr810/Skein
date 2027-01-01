@@ -3,13 +3,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { ProjectPanelContext } from "../RightPanelTabs";
 import { Input } from "../ui/input";
 import { Menu, MenuTrigger, MenuItem, MenuPopup } from "../ui/menu";
-import { useUiStateStore } from "~/uiStateStore";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { ThreadUnreadDot } from "../ThreadUnreadDot";
 import { ProjectMemory } from "./ProjectMemory";
 import { ProjectHome, ProjectBoard } from "./ProjectDashboard";
 import { textDirection } from "~/textDirection";
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   sideThreadComposer,
   sideThreadKindOf,
@@ -32,6 +30,7 @@ import {
 import {
   deriveThreadSubagentsOverview,
   discussionFiles,
+  discussionFileHistory,
   projectDiscussionGroups,
   discussionSections,
   type DiscussionSection,
@@ -79,6 +78,7 @@ import {
   useHiddenThreadKeys,
   useProjects,
   useQuietThreadProjection,
+  useThreadHistory,
   useQuietThreadShell,
   useReopenedRemoteTasks,
   useServerConfigs,
@@ -123,24 +123,6 @@ const HOVER_HIDE_CLASS =
 const TRIGGER_CLASS =
   "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
-function UnreadDot({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const shell = useQuietThreadShell(threadRef);
-  const visit = useUiStateStore(
-    (state) => state.threadLastVisitedAtById[scopedThreadKey(threadRef)],
-  );
-  const gt = useGT();
-  if (
-    !shell ||
-    !hasUnseenCompletion({
-      ...shell,
-      lastVisitedAt: resolveThreadLastVisitedAt(shell.lastVisitedAt, visit),
-    })
-  )
-    return null;
-  return (
-    <span role="img" aria-label={gt`Unread`} className="size-1.5 shrink-0 rounded-full bg-info" />
-  );
-}
 interface PanelCtxValue {
   readonly isOverview: boolean;
   readonly threadRef: ScopedThreadRef;
@@ -426,7 +408,8 @@ function RemoteSubagentRow(props: {
     ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
   const preview = formatCompactPreview(ctx.isOverview ? null : subagentDetailPreview(subagent));
   const model = subagent.model ?? subagent.modelSelection?.model;
-  const readOnly = opener?.mode === "linked";
+  const readOnly =
+    opener?.mode === "linked" || sideThreadKindOf(childShell?.source) === "provider-subagent";
 
   return (
     <div role="listitem">
@@ -444,11 +427,14 @@ function RemoteSubagentRow(props: {
         }
         title={title}
         titleBadge={
-          <span className="shrink-0 text-2xs text-muted-foreground">
-            <T>
-              on <Var>{remoteChild.label}</Var>
-            </T>
-          </span>
+          <>
+            {ctx.isOverview && childShell ? <ThreadUnreadDot threadRef={childRef} /> : null}
+            <span className="shrink-0 text-2xs text-muted-foreground">
+              <T>
+                on <Var>{remoteChild.label}</Var>
+              </T>
+            </span>
+          </>
         }
         trailing={
           <SubagentRowTrailing
@@ -727,7 +713,9 @@ function SubagentRowItem(props: {
         titleBadge={
           <>
             {ctx.isOverview && childThreadId ? (
-              <UnreadDot threadRef={scopeThreadRef(ctx.threadRef.environmentId, childThreadId)} />
+              <ThreadUnreadDot
+                threadRef={scopeThreadRef(ctx.threadRef.environmentId, childThreadId)}
+              />
             ) : null}
             {openDot(childThreadId)}
             {row.childCount > 0 ? (
@@ -937,6 +925,8 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const isOverview = projectPanel !== null;
   const connected = useEnvironmentConnected(isOverview ? environmentId : null);
   const section = projectPanel?.section ?? "tasks";
+  const history = useThreadHistory(isOverview && section === "tasks" ? threadRef : null);
+  const loadEarlier = useAtomCommand(threadEnvironment.loadEarlierHistory);
   const setSection = projectPanel?.setSection;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DiscussionSection | "all">("all");
@@ -1045,10 +1035,11 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const allFiles: ProjectArtifact[] = [];
   const sources = new Map<ThreadId, string>();
   if (isOverview && section === "tasks" && cwd && currentThread) {
+    const earlierFiles = discussionFileHistory(projection, cwd);
     for (const row of overview.rows) {
       if (!row.childThreadId || row.childShell?.projectId !== currentThread.projectId) continue;
       const title = row.childShell.title;
-      for (const path of discussionFiles(row, cwd)) {
+      for (const path of discussionFiles(row, cwd, earlierFiles.get(row.childThreadId))) {
         sources.set(row.childThreadId, title);
         allFiles.push({ source: row.childThreadId, title, path });
       }
@@ -1213,6 +1204,16 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     <>
       <ProjectBoard rows={boardRows} renderTask={tasks.renderTask} />
       {artifacts}
+      {history.hasMoreHistory && overview.rows.length > 0 && !query && filter === "all" ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={history.loading}
+          onClick={() => void loadEarlier({ environmentId, input: { threadId } })}
+        >
+          {history.loading ? gt`Loading earlier turns…` : gt`Load earlier turns`}
+        </Button>
+      ) : null}
     </>
   ) : section === "memory" ? (
     cwd ? (

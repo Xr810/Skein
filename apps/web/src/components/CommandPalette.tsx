@@ -2585,7 +2585,7 @@ function OpenCommandPaletteDialog(props: {
 
     const navigationResult = await settlePromise(() =>
       openAddedProject(
-        scopeProjectRef(input.environmentId, projectId),
+        scopeProjectRef(input.environmentId, createResult.value.id),
         createResult.value,
         projectOpen,
       ),

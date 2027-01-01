@@ -81,7 +81,7 @@ export function useOpenLocalWorkspace() {
             ? error
             : new Error(m(msg("T3 Code could not add the project.")));
         }
-        return projectId;
+        return result.value.id;
       },
       waitForProject: async (projectRef) => {
         await waitForProject(projectRef);
