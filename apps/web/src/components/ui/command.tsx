@@ -61,7 +61,11 @@ function CommandDialogViewport({ className, ...props }: CommandDialogPrimitive.V
   const viewportStyle = useCommandViewportStyle();
   return (
     <CommandDialogPrimitive.Viewport
-      className={cn(COMMAND_VIEWPORT_CLASS, className)}
+      className={cn(
+        COMMAND_VIEWPORT_CLASS,
+        "has-[[data-new-project]]:justify-center has-[[data-new-project]]:py-4",
+        className,
+      )}
       data-slot="command-dialog-viewport"
       style={viewportStyle}
       {...props}
@@ -137,6 +141,7 @@ function CommandDialogPopup({
           className={cn(
             DIALOG_POPUP_CLASS,
             COMMAND_POPUP_CLASS,
+            "has-[[data-new-project]]:max-h-full has-[[data-new-project]]:max-w-lg",
             "data-ending-style:pointer-events-none",
             className,
           )}

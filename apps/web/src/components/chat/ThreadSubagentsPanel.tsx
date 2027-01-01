@@ -1,3 +1,5 @@
+import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
+import { MessageCircleMoreIcon, GlobeIcon, CheckIcon, HandIcon, CameraIcon } from "lucide-react";
 import { openProjectArtifact, type ProjectArtifact } from "../files/FilePreviewDialog";
 import { useAtomValue } from "@effect/atom-react";
 import { ProjectPanelContext } from "../RightPanelTabs";
@@ -1128,8 +1130,15 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         </div>
       </div>
     ) : null;
+  const welcome =
+    isOverview &&
+    section !== "memory" &&
+    isMainChatThread(threadId) &&
+    overview.rows.length === 0 &&
+    projection?.runs.length === 1 &&
+    projection.runs[0]?.userMessageId === threadId + "-message";
   const summary =
-    !isOverview || section === "memory" ? null : (
+    welcome || !isOverview || section === "memory" ? null : (
       <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-2 py-1.5">
         {(["home", "tasks"] as const).map((view) => (
           <Button
@@ -1145,7 +1154,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       </div>
     );
   const search =
-    isOverview && section === "tasks" && overview.rows.length > 0 ? (
+    welcome || (isOverview && section === "tasks" && overview.rows.length > 0) ? (
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-3 py-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/70 px-2.5 py-1 text-muted-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring">
           <SearchIcon aria-hidden className="size-3.5 shrink-0" />
@@ -1222,7 +1231,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       <p className="p-4 text-sm text-muted-foreground">{m(msg("No files found."))}</p>
     )
   ) : null;
-  if (overview.rows.length === 0 && (!tools || section === "tasks")) {
+  if (welcome || (overview.rows.length === 0 && (!tools || section === "tasks"))) {
     const loadingEmpty =
       familyReadState === "pending" ||
       (familyReadState !== "failed" &&
@@ -1232,6 +1241,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     return (
       <div className="flex h-full flex-col">
         {summary}
+        {search}
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
           {sync ??
             (loadingEmpty ? (
@@ -1243,12 +1253,37 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               </>
             ) : (
               <>
+                {welcome && familyReadState !== "failed" ? (
+                  <div aria-hidden className="mb-2 flex gap-3 text-muted-foreground">
+                    {(
+                      [
+                        [MessageCircleMoreIcon, CheckIcon, "text-success"],
+                        [HandIcon, GlobeIcon, "text-warning-foreground"],
+                        [GitBranchIcon, CameraIcon, "text-info"],
+                      ] as const
+                    ).map(([Icon, Badge, tone]) => (
+                      <span key={tone} className="relative rounded-xl border bg-foreground/3 p-2">
+                        <Icon className="size-4" />
+                        <span
+                          className={cn(
+                            "absolute -end-1 -bottom-1 rounded-md bg-muted p-0.5",
+                            tone,
+                          )}
+                        >
+                          <Badge className="size-3.5" />
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
                 {!isOverview ? (
                   <BotIcon aria-hidden className="size-6 text-muted-foreground/60" />
                 ) : null}
                 <p className="text-sm text-muted-foreground">
                   {familyReadState === "failed" ? (
                     <T>Could not load subagents</T>
+                  ) : welcome ? (
+                    <span className="block max-w-48 text-balance">{gt`No discussions yet. When you request work, discussions will appear here.`}</span>
                   ) : isOverview ? (
                     gt`No Plan`
                   ) : (

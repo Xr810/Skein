@@ -226,7 +226,11 @@ vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
 async function submitProjectAdd(source: string, input: string, draftId?: DraftId) {
   await act(() => openCommandPalette({ open: "add-project", ...(draftId && { draftId }) }));
   await page.getByText(source, { exact: true }).click();
-  await page.getByRole("combobox").fill(input);
+  await (
+    source === "New project"
+      ? page.getByRole("textbox", { name: "Name", exact: true })
+      : page.getByRole("combobox")
+  ).fill(input);
   await userEvent.keyboard("{Enter}");
 }
 

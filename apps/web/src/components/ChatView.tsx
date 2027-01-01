@@ -4370,6 +4370,24 @@ export default function ChatView(props: ChatViewProps) {
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
+                  projectWelcome={
+                    projectOverview && activeProject
+                      ? {
+                          title: activeProject.title,
+                          onPlan: (text) => {
+                            composerRef.current?.insertTextAtEnd(text, {
+                              ensureLeadingBoundary: true,
+                            });
+                            composerRef.current?.focusAtEnd();
+                          },
+                          onTools: () =>
+                            void navigate({
+                              to: "/settings/tools",
+                              search: { machine: activeProject.environmentId },
+                            }),
+                        }
+                      : undefined
+                  }
                   projectLastVisit={
                     projectOverview ? (activeThreadShell?.lastVisitedAt ?? null) : null
                   }

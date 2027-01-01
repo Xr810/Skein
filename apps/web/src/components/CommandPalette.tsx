@@ -1,3 +1,8 @@
+import { ArchiveIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { NewProjectContext, useImportProjectContext } from "./NewProjectContext";
+import { saveProjectGoals } from "./chat/projectGoals";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -697,6 +702,11 @@ function OpenCommandPaletteDialog(props: {
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
   } | null>(null);
+  const [projectGoals, setProjectGoals] = useState("");
+  const [projectFiles, setProjectFiles] = useState<readonly File[]>([]);
+  const [readingContext, setReadingContext] = useState(false);
+  const [projectOptions, setProjectOptions] = useState(false);
+  const importContext = useImportProjectContext();
   const [newProjectPublishes, setNewProjectPublishes] = useState(false);
   const [newProjectPublishKind, setNewProjectPublishKind] =
     useState<SourceControlProviderKind | null>(null);
@@ -1361,6 +1371,10 @@ function OpenCommandPaletteDialog(props: {
   ): void => {
     setAddProjectEnvironmentId(environmentId);
     setAddProjectCloneFlow(null);
+    setProjectGoals("");
+    setReadingContext(false);
+    setProjectFiles([]);
+    setProjectOptions(false);
     setNewProjectFlow({ environmentId, sourcesEnvironmentId });
     setNewProjectPublishes(false);
     setNewProjectPublishKind(null);
@@ -2685,6 +2699,7 @@ function OpenCommandPaletteDialog(props: {
   const newProjectName = query.trim();
   const canSubmitNewProject =
     newProjectFlow !== null &&
+    !readingContext &&
     newProjectName.length > 0 &&
     !isCreatingNewProject &&
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase);
@@ -2704,7 +2719,24 @@ function OpenCommandPaletteDialog(props: {
           name: newProjectName,
           publishTo: newProjectPublishes ? newProjectPublishTarget : null,
         },
-        (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
+        async (projectRef, project) => {
+          const ref = scopeThreadRef(
+            projectRef.environmentId,
+            mainChatThreadId(projectRef.projectId),
+          );
+          if (
+            projectGoals.trim() &&
+            !saveProjectGoals(ref, project.workspaceRoot, projectGoals.trim())
+          ) {
+            toastManager.add({
+              type: "error",
+              title: gt`Could not save this note on this device.`,
+            });
+          }
+          if (projectFiles.length)
+            await importContext(projectRef.environmentId, project.workspaceRoot, projectFiles);
+          await openSyncedProject(projectRef, project, projectOpen);
+        },
       ),
     );
     newProjectSubmittingRef.current = false;
@@ -3728,6 +3760,96 @@ function OpenCommandPaletteDialog(props: {
     </span>
   ) : null;
 
+  if (newProjectFlow && !projectOptions) {
+    return (
+      <form
+        data-new-project=""
+        className="flex min-h-0 flex-col gap-6 overflow-y-auto p-6 text-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submitNewProject();
+        }}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-semibold">{gt`New project`}</h2>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={gt`Close`}
+            onClick={() => setOpen(false)}
+          >
+            <XIcon />
+          </Button>
+        </div>
+        <label className="grid gap-2.5">
+          {gt`Name`}
+          <span className="flex items-center rounded-xl bg-foreground/6 p-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+            <span className="rounded-md bg-foreground/5 p-1.5 text-muted-foreground">
+              <ArchiveIcon aria-hidden className="size-4" />
+            </span>
+            <Input
+              unstyled
+              autoFocus
+              className="min-w-0 flex-1"
+              value={query}
+              disabled={isCreatingNewProject}
+              placeholder={gt`API performance`}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </span>
+        </label>
+        <label className="grid gap-2.5">
+          <span>
+            {gt`What would you like to do?`}{" "}
+            <span className="ms-2 text-muted-foreground">{gt`(optional)`}</span>
+          </span>
+          <span className="grid rounded-lg bg-foreground/6 py-1 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+            <Textarea
+              unstyled
+              rows={3}
+              className="flex"
+              disabled={isCreatingNewProject}
+              value={projectGoals}
+              placeholder={gt`Finalize the Q3 release plan`}
+              onChange={(e) => setProjectGoals(e.target.value)}
+            />
+          </span>
+        </label>
+        <NewProjectContext
+          environmentId={newProjectFlow.environmentId}
+          files={projectFiles}
+          onReading={setReadingContext}
+          onChange={setProjectFiles}
+          disabled={isCreatingNewProject}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="me-auto">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost-muted"
+              disabled={isCreatingNewProject || readingContext}
+              onClick={() => setProjectOptions(true)}
+            >
+              <SlidersHorizontalIcon />
+              {newProjectEnvironmentLabel ?? gt`More options`}
+            </Button>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={isCreatingNewProject}
+            onClick={() => setOpen(false)}
+          >{gt`Cancel`}</Button>
+          <Button type="submit" disabled={!canSubmitNewProject}>
+            {isCreatingNewProject ? gt`Creating` : gt`New project`}
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <CommandPaletteContent
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
@@ -3758,7 +3880,9 @@ function OpenCommandPaletteDialog(props: {
                   type="button"
                   className="flex cursor-pointer items-center"
                   aria-label={gt`Back`}
-                  onClick={popView}
+                  onClick={
+                    newProjectFlow && projectOptions ? () => setProjectOptions(false) : popView
+                  }
                 >
                   <ArrowLeftIcon />
                 </button>
