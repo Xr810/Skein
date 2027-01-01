@@ -1,7 +1,12 @@
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
-import { projectTurnText, projectMessageBody, projectEditText } from "./projectPlan.ts";
+import {
+  projectTurnText,
+  projectMessageBody,
+  projectEditText,
+  taskSnapshotKey,
+} from "./projectPlan.ts";
 import { v2ThreadShell } from "./state/orchestrationV2TestFixtures.ts";
 
 const child = { id: ThreadId.make("prior-child") };
@@ -75,4 +80,16 @@ it("keeps main-chat scheduling instructions exclusive to eligible root turns and
     expect(projectTurnText(text, {}, main, "default")).toBe(text);
     expect(projectEditText(text, wire)).toBe(text);
   }
+});
+
+it("matches progress across turns only for a complete set of distinct scoped step keys", () => {
+  const train = { text: "[task:job7/train] 96/132" };
+  const report = { text: "[task:job7/report] Compare results" };
+  const key = taskSnapshotKey([train, report]);
+  expect(key).toBe("job7/report,job7/train");
+  expect(taskSnapshotKey([report, { text: "[task:job7/train] 100/132" }])).toBe(key);
+  expect(taskSnapshotKey([train])).not.toBe(key);
+  expect(taskSnapshotKey([train, train])).toBeNull();
+  expect(taskSnapshotKey([train, { text: "[task:job8/report] Compare results" }])).toBeNull();
+  expect(taskSnapshotKey([train, { text: "Compare results" }])).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { taskSnapshotKey } from "@t3tools/client-runtime/project-plan";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -1746,9 +1747,23 @@ function withoutSubagentDelegationRows(
   entries: ReadonlyArray<TimelineEntry>,
   mainChatThreadId?: ThreadId | null,
 ) {
+  const snapshots = new Map<string, TimelineEntry>();
+  const replaced = new Set<TimelineEntry>();
   const latestTask = mainChatThreadId ? new Map<string, TimelineEntry>() : null;
   const childrenByRun = new Map<RunId, Set<string>>();
   for (const entry of entries) {
+    if (
+      mainChatThreadId &&
+      entry.kind === "work" &&
+      entry.entry.structuredPayload?.type === "todo_list"
+    ) {
+      const key = taskSnapshotKey(entry.entry.structuredPayload.steps);
+      if (key) {
+        const previous = snapshots.get(key);
+        if (previous) replaced.add(previous);
+        snapshots.set(key, entry);
+      }
+    }
     if (entry.kind !== "event" || entry.projectedItem.item.type !== "subagent") continue;
     const item = entry.projectedItem.item;
     if (item.origin !== "app_owned" || item.runId === null) continue;
@@ -1757,9 +1772,10 @@ function withoutSubagentDelegationRows(
     children.add(item.subagentId);
     childrenByRun.set(item.runId, children);
   }
-  if (childrenByRun.size === 0) return entries;
+  if (childrenByRun.size === 0 && !replaced.size) return entries;
 
   return entries.filter((entry) => {
+    if (replaced.has(entry)) return false;
     if (latestTask && entry.kind === "event" && entry.projectedItem.item.type === "subagent") {
       const item = entry.projectedItem.item;
       if (item.threadId === mainChatThreadId && item.origin === "app_owned" && item.runId !== null)
