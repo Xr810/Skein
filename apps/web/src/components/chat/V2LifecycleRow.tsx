@@ -1,6 +1,6 @@
 import { projectFileLinks } from "@t3tools/client-runtime/state/thread-subagents";
 import { openProjectArtifact } from "../files/FilePreviewDialog";
-import { CornerDownRight, FileTextIcon } from "lucide-react";
+import { FileTextIcon, LaptopIcon } from "lucide-react";
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { textDirection } from "~/textDirection";
 import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
@@ -667,16 +667,17 @@ function SubagentTimelineLink(props: {
   }
 
   if (projectTask) {
+    const running = liveStatus === "running" && !attention;
     const Card = open ? "button" : "div";
     return (
-      <div className="my-2 space-y-1">
+      <div className="min-w-0 space-y-1">
         <Card
           data-v2-item-type="subagent"
           data-project-task={props.subagentId}
           className={cn(
-            "block w-full rounded-lg px-2 py-1.5 text-start",
+            "flex max-w-full items-center gap-2 rounded-sm py-0.5 text-start text-xs font-normal text-muted-foreground",
             open &&
-              "cursor-pointer transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
+              "cursor-pointer transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
           )}
           aria-description={statusLabel}
           {...(open
@@ -697,24 +698,40 @@ function SubagentTimelineLink(props: {
               }
             : {})}
         >
-          <span className="flex items-center gap-2 text-xs text-muted-foreground">
-            <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate font-medium text-foreground">{props.title}</span>
+          <span
+            aria-hidden
+            className="size-3 shrink-0 -translate-y-1/2 rounded-es-full border-s border-b border-muted-foreground/40"
+          />
+          <span aria-hidden className="relative shrink-0">
+            <LaptopIcon className="size-4" />
             <span
               className={cn(
-                "ml-auto shrink-0",
+                "absolute -end-px -top-px size-1.5 rounded-full ring-2 ring-background",
+                running ? "bg-success" : subagentStatusVisual(liveStatus).dotClass,
+              )}
+            />
+          </span>
+          <span dir={textDirection(props.title)} className="min-w-0 truncate">
+            {props.title}
+          </span>
+          {running ? (
+            <span aria-hidden className="project-worker-dots flex shrink-0 gap-0.75">
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
+          ) : (
+            <span
+              className={cn(
+                "shrink-0 text-xs",
                 attention && "text-warning-foreground",
                 failed && "text-destructive",
               )}
             >
               {statusLabel}
             </span>
-          </span>
-          {detail ? (
-            <span dir="auto" className="mt-1 line-clamp-2 ps-5 text-sm text-muted-foreground">
-              {detail}
-            </span>
-          ) : null}
+          )}
         </Card>
         {threadId && !remote && rawDetail && timeline.workspaceRoot ? (
           <ProjectResultFiles
