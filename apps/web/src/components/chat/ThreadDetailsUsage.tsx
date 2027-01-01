@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
@@ -30,6 +32,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
+import { environmentThreadShells } from "../../state/threads";
 import { useEnvironmentScope } from "../../state/session";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { cn } from "../../lib/utils";
@@ -91,12 +94,14 @@ function openUsageLimits() {
 }
 
 export function ThreadDetailsUsage({
+  projectId,
   environmentId,
   providerInstanceId,
   model,
   sources,
   cwd,
 }: ThreadDetailsUsageInput & {
+  readonly projectId: ProjectId;
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
 }) {
@@ -171,13 +176,64 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
+  const [showAll, setShowAll] = useState(false);
+  const threads = useAtomValue(
+    environmentThreadShells.threadShellsForProjectRefsAtom([
+      scopeProjectRef(environmentId, projectId),
+    ]),
+  );
+  const activeIds = new Set(
+    threads
+      .filter((thread) => threadRuntimeIsActive(thread.runtime))
+      .map((thread) => thread.providerInstanceId),
+  );
+  const activeDrivers = new Set(
+    providers.filter((entry) => activeIds.has(entry.instanceId)).map((entry) => entry.driver),
+  );
+  const includeOwn =
+    activeDrivers.size === 0 || (provider !== undefined && activeDrivers.has(provider.driver));
+  if (includeOwn) {
+    if (provider) activeDrivers.add(provider.driver);
+    for (const row of ownRows) if (row.driver) activeDrivers.add(row.driver);
+  }
+  const projectGroups = groups.filter(
+    ({ first }) => !first.driver || activeDrivers.has(first.driver),
+  );
+  const projectMissing = others.missing.filter(({ provider }) =>
+    activeDrivers.has(provider.driver),
+  );
+  const ownNotice = limits?.needsUsageAccess || (notice && quotas.length === 0);
+  const hasOther =
+    projectGroups.length < groups.length ||
+    projectMissing.length < others.missing.length ||
+    (!includeOwn && Boolean(ownNotice));
+  const expandedProviders = showAll && hasOther;
+  const visibleGroups = expandedProviders ? groups : projectGroups;
+  const visibleMissing = expandedProviders ? others.missing : projectMissing;
+  const showOwnNotice = (expandedProviders || includeOwn) && ownNotice;
   if (!resolved && rows.length === 0 && others.missing.length === 0) return null;
 
   return (
     <ThreadDetailsSection
       headingId="thread-details-usage-heading"
       title={gt`Usage limits`}
-      showHeading={groups.length > 0}
+      showHeading={groups.length > 0 || hasOther}
+      actions={
+        hasOther ? (
+          <Button
+            variant="ghost-muted"
+            size="micro"
+            aria-expanded={expandedProviders}
+            aria-label={expandedProviders ? gt`Show less` : gt`Show all`}
+            onClick={() => setShowAll(!expandedProviders)}
+          >
+            <ChevronDownIcon
+              aria-hidden
+              className={cn("size-3 transition-transform", !expandedProviders && "-rotate-90")}
+            />
+          </Button>
+        ) : null
+      }
       heading={
         <Link to="/usage" className="flex items-center gap-1 rounded-sm hover:text-foreground">
           {gt`Usage limits`}
@@ -193,7 +249,10 @@ export function ThreadDetailsUsage({
         ref={limitsRef}
         className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 gap-y-2 px-1.5 py-1 text-xs"
       >
-        {limits?.needsUsageAccess && providerInstanceId !== null ? (
+        {!showOwnNotice && visibleGroups.length === 0 && visibleMissing.length === 0 ? (
+          <span className="col-span-3 px-2.5 text-muted-foreground">{gt`Unavailable`}</span>
+        ) : null}
+        {!showOwnNotice ? null : limits?.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
             environmentId={environmentId}
             instanceId={providerInstanceId}
@@ -210,7 +269,7 @@ export function ThreadDetailsUsage({
             opensUsage
           />
         ) : null}
-        {groups.map(({ key, first, primary, ordered, credits }) => {
+        {visibleGroups.map(({ key, first, primary, ordered, credits }) => {
           const { driver, accountLabel } = first;
           const { pool } = primary;
           const providerName =
@@ -337,7 +396,7 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
-        {others.missing.map(({ environmentId: missingEnvironmentId, provider: missing }) => {
+        {visibleMissing.map(({ environmentId: missingEnvironmentId, provider: missing }) => {
           const label =
             providerClients.get(missing.driver)?.label ??
             PROVIDER_DISPLAY_NAMES[missing.driver] ??

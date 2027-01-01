@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { StrictMode } from "react";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
@@ -359,6 +359,7 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
                         tasks: null,
                         usage: (
                           <ThreadDetailsUsage
+                            projectId={ProjectId.make("usage-project")}
                             environmentId={envId}
                             providerInstanceId={ProviderInstanceId.make("antigravity")}
                             model={null}
@@ -387,6 +388,9 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     await expect.element(screen.getByText("Server")).toBeVisible();
     await expect.element(screen.getByText("Local workspace")).toBeVisible();
     await expect.element(screen.getByText("localhost:3000")).toBeVisible();
+    await expect.element(screen.getByText("Antigravity", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Codex", { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Show all", exact: true }).click();
     await expect.element(screen.getByText("Codex", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
     const grok = screen.getByRole("button", { name: /Grok/ });
@@ -430,6 +434,9 @@ it("keeps full density, running servers, and workspace rows visible at 540px wit
     await expect
       .element(screen.getByRole("link", { name: "Usage limits", exact: true }))
       .toBeVisible();
+    await screen.getByRole("button", { name: "Show less", exact: true }).click();
+    await expect.element(screen.getByText("Codex", { exact: true })).not.toBeInTheDocument();
+    await expect.element(agy).toHaveAttribute("aria-expanded", "true");
   } finally {
     registry.dispose();
   }
