@@ -198,33 +198,30 @@ function TaskReview({
       title={label}
       onClick={async () => {
         setBusy(true);
-        try {
-          if (task) {
-            await toggle({ environmentId, input: { id, enabled: !task.enabled } });
-          } else {
-            await save({
-              environmentId,
-              input: {
-                id,
-                title: ["Skein", batch].join(" · "),
-                prompt: taskReviewPrompt(batch, id),
-                enabled: true,
-                schedule: { type: "interval", everyMs: 600000 },
-                projectId: thread.projectId,
-                threadId,
-                threadMode: "continue",
-                sendMode: "queue",
-                modelSelection: thread.modelSelection,
-                runtimeMode: thread.runtimeMode,
-                interactionMode: "default",
-                workspaceStrategy: { type: "root" },
-                creationSource: "web",
-              },
-            });
-          }
-        } finally {
-          setBusy(false);
+        if (task) {
+          await toggle({ environmentId, input: { id, enabled: !task.enabled } });
+        } else {
+          await save({
+            environmentId,
+            input: {
+              id,
+              title: ["Skein", batch].join(" · "),
+              prompt: taskReviewPrompt(batch, id),
+              enabled: true,
+              schedule: { type: "interval", everyMs: 600000 },
+              projectId: thread.projectId,
+              threadId,
+              threadMode: "continue",
+              sendMode: "queue",
+              modelSelection: thread.modelSelection,
+              runtimeMode: thread.runtimeMode,
+              interactionMode: "default",
+              workspaceStrategy: { type: "root" },
+              creationSource: "web",
+            },
+          });
         }
+        setBusy(false);
       }}
     >
       <ClockIcon className="size-3.5" />
