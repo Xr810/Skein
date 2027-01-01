@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
@@ -7,6 +8,8 @@ import {
   projectEditText,
   taskSnapshotKey,
   findTaskReview,
+  isSupersededReview,
+  taskReviewPrompt,
 } from "./projectPlan.ts";
 import { v2ThreadShell } from "./state/orchestrationV2TestFixtures.ts";
 
@@ -50,6 +53,9 @@ it("keeps main-chat scheduling instructions exclusive to eligible root turns and
   expect(wire).toContain("delegate_task");
   expect(wire).toContain("t3_thread_send");
   expect(wire).toContain("bindToCurrentThread=true");
+  expect(wire).toContain("type:'once'");
+  expect(wire).not.toContain("everyMs");
+  expect(wire).toContain("delete_scheduled_task");
   expect(wire).toContain("直接 delegate_task 派新 Agent");
   expect(wire).not.toContain("[项目协作偏好]");
   expect(projectTurnText(wire, {}, main, "default")).toBe(wire);
@@ -117,4 +123,37 @@ it("keeps a paused agent review attached to its own main chat and batch", () => 
   expect(
     findTaskReview([{ ...review, threadMode: "new_thread" }], "main-chat-a", "job7", "manual"),
   ).toBeUndefined();
+});
+
+it("retires an early Worker alarm without touching a pause, a sibling or a new estimate", () => {
+  const review = {
+    title: "Skein · train7",
+    prompt: taskReviewPrompt("train7", "review-7", "train7/fit"),
+    enabled: true,
+    updatedAt: "2027-01-01T14:00:00+08:00",
+    nextRunAt: "2027-01-01T16:00:00+08:00",
+    schedule: { type: "once" as const, runAt: "2027-01-01T16:00:00+08:00" },
+  };
+  const worker = {
+    title: "[task:train7/fit] Train",
+    status: "completed" as const,
+    origin: "app_owned" as const,
+    completedAt: DateTime.makeUnsafe("2027-01-01T15:30:00+08:00"),
+  };
+  expect(isSupersededReview(review, [worker])).toBe(true);
+  expect(isSupersededReview(review, [{ ...worker, status: "failed" }])).toBe(true);
+  expect(isSupersededReview(review, [{ ...worker, title: "[task:train7/report] Compare" }])).toBe(
+    false,
+  );
+  expect(isSupersededReview({ ...review, enabled: false }, [worker])).toBe(false);
+  expect(
+    isSupersededReview(
+      { ...review, updatedAt: "2027-01-01T15:40:00+08:00", nextRunAt: "2027-01-01T17:40:00+08:00" },
+      [worker],
+    ),
+  ).toBe(false);
+  expect(
+    isSupersededReview(review, [worker, { ...worker, status: "running", completedAt: null }]),
+  ).toBe(false);
+  expect(isSupersededReview({ ...review, nextRunAt: null }, [worker])).toBe(false);
 });

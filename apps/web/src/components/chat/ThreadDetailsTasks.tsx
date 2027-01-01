@@ -5,6 +5,7 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   findTaskReview,
+  isSupersededReview,
   taskIdentity,
   taskSnapshotKey,
   taskReviewPrompt,
@@ -31,6 +32,10 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { findLatestTaskList, type TaskListPlan } from "../../session-logic";
 import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
+import { toDateTimeLocalValue } from "../settings/scheduledTasksSettings.logic";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const STATUS_LABEL = {
@@ -134,6 +139,50 @@ export function ThreadDetailsTasks({
 
 type Steps = readonly OrchestrationV2PlanStep[];
 
+// The timeline virtualizes cards, so retire early results at the thread boundary.
+export function TaskReviewLifecycle({
+  threadRef,
+  workers,
+}: {
+  threadRef: ScopedThreadRef;
+  workers: readonly OrchestrationV2Subagent[];
+}) {
+  const { environmentId, threadId } = threadRef;
+  const canDelete = useAtomValue(
+    serverEnvironment.deleteScheduledTask.permissionAtom(environmentId),
+  );
+  const supported =
+    useServerConfigs().get(environmentId)?.environment.capabilities.oneTimeSchedules;
+  const query = useEnvironmentQuery(
+    canDelete && supported && workers.length
+      ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} })
+      : null,
+  );
+  const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, {
+    label: "retire early worker review",
+  });
+  const retired = useRef(new Set<string>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Worker events invalidate future alarms on the server.
+  useEffect(() => {
+    if (!canDelete || !supported) return;
+    for (const task of query.data?.tasks ?? []) {
+      if (
+        task.threadId !== threadId ||
+        task.threadMode !== "continue" ||
+        (task.creationSource !== "mcp" &&
+          !task.id.startsWith("scheduled-task:skein:" + threadId + ":")) ||
+        !isSupersededReview(task, workers)
+      )
+        continue;
+      const key = task.id + ":" + task.updatedAt;
+      if (retired.current.has(key)) continue;
+      retired.current.add(key);
+      void remove({ environmentId, input: { id: task.id } });
+    }
+  }, [canDelete, supported, environmentId, threadId, query.data, workers, remove]);
+  return null;
+}
+
 function TaskReview({
   threadRef,
   batch,
@@ -147,8 +196,8 @@ function TaskReview({
   const gt = useGT();
   const projection = useQuietThreadProjection(threadRef)?.projection;
   const thread = projection?.thread;
-  const supported =
-    useServerConfigs().get(environmentId)?.environment.capabilities.scheduledTaskThreadModes;
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
+  const supported = capabilities?.scheduledTaskThreadModes && capabilities.oneTimeSchedules;
   const canSave = useAtomValue(serverEnvironment.upsertScheduledTask.permissionAtom(environmentId));
   const canToggle = useAtomValue(
     serverEnvironment.setScheduledTaskEnabled.permissionAtom(environmentId),
@@ -177,58 +226,130 @@ function TaskReview({
     bound &&
     task.enabled &&
     canToggle;
-  const attempted = useRef(false);
+  const attempted = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Pause the server schedule when the final progress snapshot arrives.
   useEffect(() => {
-    if (stop && !attempted.current) {
-      attempted.current = true;
+    if (stop && attempted.current !== id) {
+      attempted.current = id;
       void toggle({ environmentId, input: { id, enabled: false } });
     }
   }, [stop, id, environmentId, toggle]);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [minimum, setMinimum] = useState("");
   if (!thread || !query.data || !canToggle || (task && !bound) || (complete && !task?.enabled))
     return null;
+  const savedAt = task?.schedule.type === "once" ? task.schedule.runAt : task?.nextRunAt;
   const label = task?.enabled ? gt`Pause` : task ? gt`Resume` : gt`Schedule a task`;
   const next = task?.nextRunAt
-    ? new Date(task.nextRunAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    ? new Date(task.nextRunAt).toLocaleString([], {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
     : null;
+  const current =
+    latest?.steps.find((step) => step.status === "running") ??
+    latest?.steps.find((step) => step.status === "pending");
+  const identity = current ? taskIdentity(current.text) : null;
   return (
-    <Button
-      variant="ghost-muted"
-      size="micro"
-      disabled={busy}
-      title={label}
-      onClick={async () => {
-        setBusy(true);
-        if (task) {
-          await toggle({ environmentId, input: { id, enabled: !task.enabled } });
-        } else {
-          await save({
-            environmentId,
-            input: {
-              id,
-              title: ["Skein", batch].join(" · "),
-              prompt: taskReviewPrompt(batch, id),
-              enabled: true,
-              schedule: { type: "interval", everyMs: 600000 },
-              projectId: thread.projectId,
-              threadId,
-              threadMode: "continue",
-              sendMode: "queue",
-              modelSelection: thread.modelSelection,
-              runtimeMode: thread.runtimeMode,
-              interactionMode: "default",
-              workspaceStrategy: { type: "root" },
-              creationSource: "web",
-            },
-          });
-        }
-        setBusy(false);
-      }}
-    >
-      <ClockIcon className="size-3.5" />
-      {label} {task?.enabled ? next : gt`Every ${{ minutes: 10 }} min`}
-    </Button>
+    <>
+      <Popover
+        open={open}
+        onOpenChange={(show) => {
+          if (show) setMinimum(toDateTimeLocalValue(new Date(Date.now() + 60000)));
+          if (show)
+            setValue(
+              savedAt && Date.parse(savedAt) > Date.now()
+                ? toDateTimeLocalValue(new Date(savedAt))
+                : "",
+            );
+          setOpen(show);
+        }}
+      >
+        <PopoverTrigger
+          render={<Button variant="ghost-muted" size="micro" />}
+          disabled={busy}
+          title={gt`Schedule a task`}
+        >
+          <ClockIcon className="size-3.5" />
+          {next ?? (task?.enabled ? gt`Schedule a task` : label)}
+        </PopoverTrigger>
+        <PopoverPopup side="bottom" align="start" width="md">
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const date = new Date(value);
+              if (
+                busy ||
+                !Number.isFinite(date.getTime()) ||
+                date.getTime() <= Date.now() ||
+                toDateTimeLocalValue(date) !== value
+              )
+                return;
+              setBusy(true);
+              const step = identity?.batch === batch ? identity.key : undefined;
+              const result = await save({
+                environmentId,
+                input: {
+                  id,
+                  ...(task ? { requireExisting: true } : {}),
+                  title: task?.title ?? ["Skein", batch].join(" · "),
+                  prompt:
+                    task?.schedule.type === "once"
+                      ? task.prompt
+                      : taskReviewPrompt(batch, id, step),
+                  enabled: true,
+                  schedule: { type: "once", runAt: date.toISOString() },
+                  projectId: thread.projectId,
+                  threadId,
+                  threadMode: "continue",
+                  sendMode: "queue",
+                  modelSelection: task?.modelSelection ?? thread.modelSelection,
+                  runtimeMode: task?.runtimeMode ?? thread.runtimeMode,
+                  interactionMode: task?.interactionMode ?? "default",
+                  workspaceStrategy: task?.workspaceStrategy ?? { type: "root" },
+                  creationSource: task?.creationSource ?? "web",
+                  ...(task ? { createdBy: task.createdBy } : {}),
+                },
+              });
+              setBusy(false);
+              if (result._tag === "Success") setOpen(false);
+            }}
+          >
+            <label className="flex flex-col gap-2 text-xs">
+              {gt`Schedule a task`}
+              <Input
+                type="datetime-local"
+                nativeInput
+                required
+                min={minimum}
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+              />
+            </label>
+            <Button type="submit" size="sm" disabled={busy || !value || value < minimum}>
+              {task && !task.enabled ? gt`Resume` : gt`Save`}
+            </Button>
+          </form>
+        </PopoverPopup>
+      </Popover>
+      {task?.enabled && (
+        <Button
+          variant="ghost-muted"
+          size="micro"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await toggle({ environmentId, input: { id, enabled: false } });
+            setBusy(false);
+          }}
+        >{gt`Pause`}</Button>
+      )}
+    </>
   );
 }
 

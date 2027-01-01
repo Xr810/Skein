@@ -1,3 +1,5 @@
+import { TaskReviewLifecycle } from "./chat/ThreadDetailsTasks";
+import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { isProjectRoot } from "@t3tools/client-runtime/project-plan";
 import {
   composerRequiresModifier,
@@ -4246,6 +4248,13 @@ export default function ChatView(props: ChatViewProps) {
       ref={setWorkspaceLayoutElement}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
+      {!embedded && isMainChatThread(threadId) && serverProjection && (
+        <TaskReviewLifecycle
+          key={routeThreadKey}
+          threadRef={routeThreadRef}
+          workers={serverProjection.subagents}
+        />
+      )}
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
