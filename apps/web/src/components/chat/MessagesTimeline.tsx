@@ -1,3 +1,4 @@
+import { InlineTasks } from "./ThreadDetailsTasks";
 import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
@@ -2162,6 +2163,17 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  const item =
+    row.kind === "work" && row.groupedEntries.length === 1
+      ? row.groupedEntries[0]?.structuredPayload
+      : undefined;
+  if (item?.type === "todo_list" && item.steps.length > 0) {
+    return (
+      <div data-timeline-row-id={row.id} data-timeline-row-kind={row.kind}>
+        <InlineTasks key={item.id} steps={item.steps} />
+      </div>
+    );
+  }
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&

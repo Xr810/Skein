@@ -1483,6 +1483,12 @@ function deriveTurnFolds(input: {
     const terminalEntryIndex = terminalEntry
       ? group.entries.indexOf(terminalEntry)
       : group.entries.length;
+    const visibleTasksId = group.entries.findLast(
+      (entry) =>
+        entry.kind === "work" &&
+        entry.entry.structuredPayload?.type === "todo_list" &&
+        entry.entry.structuredPayload.steps.length > 0,
+    )?.id;
     // Folded dividers lose their place in the turn, so only the latest stays visible.
     const visibleCompactionId = group.entries.findLast(timelineEntryIsCompaction)?.id;
     for (const [index, entry] of group.entries.entries()) {
@@ -1496,6 +1502,7 @@ function deriveTurnFolds(input: {
         continue;
       }
       if (
+        entry.id === visibleTasksId ||
         entry.id === visibleCompactionId ||
         timelineEntryIsPersistentResourceCard(entry) ||
         input.liveSubagentEntryIds.has(entry.id) ||

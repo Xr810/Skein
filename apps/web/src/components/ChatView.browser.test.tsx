@@ -1686,8 +1686,28 @@ it("pins project files and previews results alongside their source discussion", 
 it("keeps a delegated reply separate from the parent draft across the overview", async () => {
   await page.viewport(1400, 900);
   const history = threadWithHistory("ordinary-project-render", 1);
+  const withTasks = (thread: typeof history, complete: boolean) => {
+    const answer = thread.items[1]!;
+    if (answer.type !== "assistant_message") throw new Error("Expected an assistant reply");
+    return [
+      thread.items[0]!,
+      {
+        ...answer,
+        type: "todo_list" as const,
+        id: TurnItemId.make(`${thread.id}-tasks`),
+        planId: PlanId.make(`${thread.id}-plan`),
+        steps: [
+          { id: "1", text: "Check layout", status: "completed" },
+          { id: "2", text: "Check navigation", status: complete ? "completed" : "running" },
+          { id: "3", text: "Publish report", status: complete ? "completed" : "pending" },
+        ] as const,
+      },
+      { ...answer, ordinal: 2 },
+    ] as const;
+  };
   const parent = {
     ...history,
+    items: withTasks(history, true),
     plans: [
       {
         id: PlanId.make("project-progress"),
@@ -1703,8 +1723,10 @@ it("keeps a delegated reply separate from the parent draft across the overview",
       },
     ] as const,
   };
+  const workerHistory = threadWithHistory("worker", 1);
   const worker = {
-    ...threadWithHistory("worker", 1),
+    ...workerHistory,
+    items: withTasks(workerHistory, false),
     delegatedSubagentOf: parent.id,
     latestVisibleMessage: {
       id: MessageId.make("report"),
@@ -1718,6 +1740,11 @@ it("keeps a delegated reply separate from the parent draft across the overview",
   using _environment = installFakeEnvironment([parent, worker, native], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
   await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
+  await page.getByRole("button", { name: /Expand tasks, 3 of 3/ }).click();
+  await expect
+    .element(page.getByRole("listitem").filter({ hasText: "Publish report" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: /Collapse tasks, 3 of 3/ }).click();
   await userEvent.click(page.getByTestId("composer-editor"));
   await insertText("Parent draft");
 
@@ -1762,6 +1789,12 @@ it("keeps a delegated reply separate from the parent draft across the overview",
     .getByText("Thread worker", { exact: true });
   await row.click();
   await expect.element(pane).toBeVisible();
+  await expect
+    .element(pane.getByRole("listitem").filter({ hasText: "Publish report" }))
+    .toBeVisible();
+  await pane.getByRole("button", { name: /Collapse tasks, 1 of 3/ }).click();
+  await expect.element(pane.getByText("Check navigation")).toBeVisible();
+  await pane.getByRole("button", { name: /Expand tasks, 1 of 3/ }).click();
   await expect
     .element(page.getByRole("button", { name: "Discussions", pressed: true, exact: true }))
     .toBeVisible();
