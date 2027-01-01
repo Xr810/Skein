@@ -50,7 +50,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   const previewState = useThreadPreviewState(threadRef);
   const resolvePreviewRuntimeTabId = (tabId: string) =>
     previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
-  const [view, setView] = useState({ scope: tabs.selectionScope, section: "tasks" });
+  const [view, setView] = useState({ scope: tabs.selectionScope, section: "home" });
   const panel = (
     <RightPanelTabs
       {...tabs}
@@ -68,7 +68,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
       value={
         tabs.projectOverview
           ? {
-              section: view.scope === tabs.selectionScope ? view.section : "tasks",
+              section: view.scope === tabs.selectionScope ? view.section : "home",
               setSection: (section) => setView({ scope: tabs.selectionScope, section }),
             }
           : null

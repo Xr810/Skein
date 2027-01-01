@@ -1537,6 +1537,8 @@ it("shows No Plan on the empty board without replacing the main draft", async ()
     .element(page.getByRole("textbox", { name: "Design and review" }))
     .toHaveValue("Design team");
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await expect.element(page.getByText("Task plan", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Task Board", exact: true }).click();
   await expect.element(page.getByText("No Plan", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Create plan", { exact: true })).not.toBeInTheDocument();
   await expect
@@ -1590,7 +1592,7 @@ it("pins project files and previews results alongside their source discussion", 
   await expect.element(currentProject).toBeVisible();
   await currentProject.click();
   await expect
-    .element(page.getByRole("button", { name: "Task Board", pressed: true }))
+    .element(page.getByRole("button", { name: "Overview", pressed: true, exact: true }))
     .toBeVisible();
   await page.getByRole("button", { name: "Discussions", exact: true }).first().click();
 
@@ -1653,6 +1655,7 @@ it("pins project files and previews results alongside their source discussion", 
     .element(page.getByRole("button", { name: /^Unpin assets\/.*imported\.md/ }))
     .toBeVisible();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "Task Board", exact: true }).click();
   await page.getByRole("button", { name: "View all", exact: true }).click();
   await page.getByRole("button", { name: "report.md", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
@@ -1688,8 +1691,9 @@ it("keeps a delegated reply separate from the parent draft across the overview",
   const pane = page.getByTestId("side-thread-pane");
   const editor = pane.getByTestId("composer-editor");
   await expect
-    .element(page.getByRole("button", { name: "Task Board", pressed: true }))
+    .element(page.getByRole("button", { name: "Overview", pressed: true, exact: true }))
     .toBeVisible();
+  await page.getByRole("button", { name: "Task Board", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search discussions" });
   await expect.element(search).toBeVisible();
   await expect.element(page.getByRole("button", { name: "docs/report.md" }).first()).toBeVisible();
@@ -1700,6 +1704,7 @@ it("keeps a delegated reply separate from the parent draft across the overview",
     .element(page.getByRole("searchbox", { name: "Search notes, tasks, models, status or date" }))
     .toBeVisible();
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await page.getByRole("button", { name: "Task Board", exact: true }).click();
   await page.getByRole("button", { name: "Filter discussions" }).click();
   await page.getByRole("menuitem", { name: "In progress" }).click();
   await expect.element(page.getByText("No matching discussions")).toBeVisible();

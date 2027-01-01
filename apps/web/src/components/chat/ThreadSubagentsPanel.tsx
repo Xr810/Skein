@@ -924,7 +924,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const projectPanel = use(ProjectPanelContext);
   const isOverview = projectPanel !== null;
   const connected = useEnvironmentConnected(isOverview ? environmentId : null);
-  const section = projectPanel?.section ?? "tasks";
+  const section = projectPanel?.section ?? "home";
   const history = useThreadHistory(isOverview && section === "tasks" ? threadRef : null);
   const loadEarlier = useAtomCommand(threadEnvironment.loadEarlierHistory);
   const setSection = projectPanel?.setSection;
@@ -1131,7 +1131,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const summary =
     !isOverview || section === "memory" ? null : (
       <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-2 py-1.5">
-        {(["tasks", "home"] as const).map((view) => (
+        {(["home", "tasks"] as const).map((view) => (
           <Button
             key={view}
             size="xs"
