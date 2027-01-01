@@ -1454,7 +1454,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
-    ...(props.onAddSubagents
+    ...(props.onAddSubagents && !discussionTab
       ? [
           {
             label: props.projectOverview ? msg("Discussions") : msg("Subagents"),

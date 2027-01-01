@@ -1529,6 +1529,7 @@ it("shows No Plan on the empty board without replacing the main draft", async ()
   await page.getByRole("button", { name: "Add panel surface" }).click();
   await expect.element(page.getByRole("menuitem", { name: /Browser/ })).toBeVisible();
   await expect.element(page.getByRole("menuitem", { name: /Terminal/ })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: /Discussions/ })).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Context", exact: true }).click();
   await page.getByRole("button", { name: "Project settings", exact: true }).click();
