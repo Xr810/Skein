@@ -1519,6 +1519,16 @@ it("shows No Plan on the empty board without replacing the main draft", async ()
   await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
   await userEvent.click(page.getByTestId("composer-editor"));
   await insertText("Keep this draft");
+  const ref = scopeThreadRef(ENVIRONMENT_ID, parent.id);
+  act(() => useRightPanelStore.getState().closeSurface(ref, "subagents"));
+  await page.getByRole("button", { name: /^Toggle right panel/ }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Overview", pressed: true, exact: true }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Add panel surface" }).click();
+  await expect.element(page.getByRole("menuitem", { name: /Browser/ })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: /Terminal/ })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Context", exact: true }).click();
   await page.getByRole("button", { name: "Project settings", exact: true }).click();
   await page.getByRole("button", { name: /^Instructions/ }).click();

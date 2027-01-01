@@ -68,6 +68,7 @@ interface RightPanelActionsInput {
   readonly rightPanelMaximized: boolean;
   readonly supportsPullRequests: boolean;
   readonly pullRequestsSurfaceAvailable: boolean;
+  readonly projectOverview: boolean;
   readonly subagentsSurfaceAvailable: boolean;
   readonly gitCwd: string | null;
   readonly activeProjectCwd: string | null;
@@ -276,7 +277,16 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       closePreviewPanel();
       return;
     }
-    useRightPanelStore.getState().toggleVisibility(activeThreadRef, view !== window);
+    const store = useRightPanelStore.getState();
+    if (
+      input.projectOverview &&
+      view === window &&
+      selectThreadRightPanelState(store.byThreadKey, activeThreadRef).surfaces.length === 0
+    ) {
+      store.open(activeThreadRef, "subagents");
+    } else {
+      store.toggleVisibility(activeThreadRef, view !== window);
+    }
     dockFloatingPreviewInPanel(activeThreadRef);
     focusActivePanelTerminal(activeThreadRef);
   };

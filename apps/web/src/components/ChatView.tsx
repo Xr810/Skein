@@ -2983,6 +2983,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelMaximized,
     supportsPullRequests,
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
+    projectOverview,
     subagentsSurfaceAvailable,
     gitCwd,
     activeProjectCwd,
