@@ -1751,6 +1751,14 @@ it("keeps a delegated reply separate from the parent draft across the overview",
     .getByTestId("thread-subagents-panel")
     .getByText("Thread worker", { exact: true });
   await row.click();
+  await expect.element(pane).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Discussions", pressed: true, exact: true }))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Context", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Thread worker", exact: true }))
+    .not.toBeInTheDocument();
   await userEvent.click(editor);
   await pane.getByRole("button", { name: "Context window", exact: true }).first().click();
   await expect.element(page.getByText("No context usage reported yet.")).toBeVisible();

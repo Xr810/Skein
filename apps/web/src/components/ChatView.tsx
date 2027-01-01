@@ -4114,6 +4114,20 @@ export default function ChatView(props: ChatViewProps) {
     return embedded ? null : <NoActiveThreadState />;
   }
 
+  const discussionTab = projectOverview
+    ? renderedRightPanelSurfaces.find((surface) => surface.kind === "subagents")
+    : undefined;
+  const panelTabs = discussionTab
+    ? renderedRightPanelSurfaces.filter(
+        (surface) =>
+          surface.kind !== "thread" ||
+          !rawChildSubagentShells.some((child) => child.id === surface.threadId),
+      )
+    : renderedRightPanelSurfaces;
+  const activePanelTab =
+    renderedRightPanelSurface && !panelTabs.includes(renderedRightPanelSurface)
+      ? discussionTab
+      : renderedRightPanelSurface;
   const rightPanelContent = activeThreadRef ? (
     <ThreadRightPanelSurfaceContent
       surface={renderedRightPanelSurface}
@@ -5007,10 +5021,10 @@ export default function ChatView(props: ChatViewProps) {
               </div>
             ) : null
           }
-          surfaces={renderedRightPanelSurfaces}
+          surfaces={panelTabs}
           selectionScope={activeThreadKey}
           environmentId={activeThreadRef.environmentId}
-          activeSurfaceId={renderedRightPanelSurface?.id ?? null}
+          activeSurfaceId={activePanelTab?.id ?? null}
           pendingSurfaceIds={pendingFileSurfaceIds}
           terminalLabelsById={activeTerminalLabelsById}
           onActivate={activateRightPanelSurfaceStable}
