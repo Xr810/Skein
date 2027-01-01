@@ -5,6 +5,7 @@ import { Input } from "../ui/input";
 import { Menu, MenuTrigger, MenuItem, MenuPopup } from "../ui/menu";
 import { ThreadUnreadDot } from "../ThreadUnreadDot";
 import { ProjectMemory } from "./ProjectMemory";
+import { findLatestTaskList } from "../../session-logic";
 import { ProjectHome, ProjectBoard } from "./ProjectDashboard";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -1196,6 +1197,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   };
   const tools = !isOverview ? null : section === "home" ? (
     <ProjectHome
+      taskList={findLatestTaskList(projection)}
       {...tasks}
       threadRef={threadRef}
       title={currentProject?.title ?? currentThread?.title ?? ""}

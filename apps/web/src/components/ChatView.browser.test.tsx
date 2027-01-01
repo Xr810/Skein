@@ -15,6 +15,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  PlanId,
   ProjectId,
   ProviderThreadId,
   ProviderTurnId,
@@ -1679,7 +1680,24 @@ it("pins project files and previews results alongside their source discussion", 
 
 it("keeps a delegated reply separate from the parent draft across the overview", async () => {
   await page.viewport(1400, 900);
-  const parent = threadWithHistory("ordinary-project-render", 1);
+  const history = threadWithHistory("ordinary-project-render", 1);
+  const parent = {
+    ...history,
+    plans: [
+      {
+        id: PlanId.make("project-progress"),
+        threadId: history.id,
+        runId: history.runs[0]!.id,
+        nodeId: NodeId.make("project-progress-node"),
+        kind: "todo_list",
+        status: "active",
+        steps: [
+          { id: "1", text: "Inspect layout", status: "completed" },
+          { id: "2", text: "Verify panel", status: "pending" },
+        ],
+      },
+    ] as const,
+  };
   const worker = {
     ...threadWithHistory("worker", 1),
     delegatedSubagentOf: parent.id,
@@ -1703,6 +1721,12 @@ it("keeps a delegated reply separate from the parent draft across the overview",
   await expect
     .element(page.getByRole("button", { name: "Overview", pressed: true, exact: true }))
     .toBeVisible();
+  const tasks = page.getByTestId("thread-subagents-panel").getByRole("region", { name: "Tasks" });
+  await expect.element(tasks).toBeVisible();
+  expect(tasks.element().textContent).toContain("Inspect layout");
+  expect(tasks.element().textContent).toContain("Verify panel");
+  await expect.element(tasks.getByRole("button", { name: /Collapse tasks, 1 of 2/ })).toBeVisible();
+  await expect.element(page.getByText("No Plan", { exact: true })).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Task Board", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search discussions" });
   await expect.element(search).toBeVisible();

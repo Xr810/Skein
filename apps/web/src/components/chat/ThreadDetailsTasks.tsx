@@ -20,15 +20,17 @@ const STATUS_LABEL = {
 export function ThreadDetailsTasks({
   plan,
   compact,
+  defaultExpanded = false,
   headingId = "thread-details-tasks-heading",
 }: {
+  readonly defaultExpanded?: boolean;
   headingId?: string;
   readonly plan: TaskListPlan;
   readonly compact: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const done = plan.steps.filter((step) => step.status === "completed").length;
   const current =
     plan.steps.find((step) => step.status === "running") ??
