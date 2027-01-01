@@ -8,8 +8,6 @@ import { T, useGT } from "gt-react";
 import { FolderIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
-import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
-import type { TaskListPlan } from "../../session-logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { initialProjectPlan, ProjectPlanDraft } from "@t3tools/client-runtime/project-plan";
 
@@ -51,9 +49,8 @@ export function ProjectHome({
   rows,
   renderTask,
   title,
-  taskList,
   threadRef,
-}: { title: string; taskList: TaskListPlan | null; threadRef: ScopedThreadRef } & TaskProps) {
+}: { title: string; threadRef: ScopedThreadRef } & TaskProps) {
   const gt = useGT();
   const [plan] = useLocalStorage(
     "skein:project-plan:v1:" + scopedThreadKey(threadRef),
@@ -79,22 +76,13 @@ export function ProjectHome({
           </div>
         ))}
       </div>
-      {taskList ? (
-        <ThreadDetailsTasks
-          key={taskList.id}
-          plan={taskList}
-          compact={false}
-          defaultExpanded
-          headingId="project-overview-tasks-heading"
-        />
-      ) : null}
-      {!taskList || plan.task.trim() ? (
+      {plan.task.trim() ? (
         <section className="space-y-2">
           <h3 className="font-medium">
             <T>Task plan</T>
           </h3>
           <p className="line-clamp-4 whitespace-pre-wrap text-muted-foreground">
-            {plan.task.trim() || gt`No Plan`}
+            {plan.task.trim()}
           </p>
         </section>
       ) : null}

@@ -1,5 +1,5 @@
 import type { OrchestrationV2PlanStep } from "@t3tools/contracts/orchestrationV2";
-import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleDashedIcon } from "lucide-react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 
@@ -20,17 +20,15 @@ const STATUS_LABEL = {
 export function ThreadDetailsTasks({
   plan,
   compact,
-  defaultExpanded = false,
   headingId = "thread-details-tasks-heading",
 }: {
-  readonly defaultExpanded?: boolean;
   headingId?: string;
   readonly plan: TaskListPlan;
   readonly compact: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(false);
   const done = plan.steps.filter((step) => step.status === "completed").length;
   const current =
     plan.steps.find((step) => step.status === "running") ??
@@ -95,39 +93,45 @@ export function ThreadDetailsTasks({
     >
       <ul
         data-thread-details-task-list
-        className="relative flex max-h-48 flex-col overflow-y-auto text-xs"
+        className={cn(
+          "relative flex max-h-64 flex-col overflow-y-auto text-xs",
+          expanded && "rounded-lg bg-muted/50 py-1",
+        )}
       >
         {!expanded && !current ? (
           <li className="px-2.5 py-1 text-muted-foreground/60">{gt`All done`}</li>
         ) : null}
         {(expanded ? plan.steps : current ? [current] : []).map((step) => (
-          <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1">
+          <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1.5 leading-5">
             <span
               aria-hidden
               className={cn(
-                "flex h-4 shrink-0 items-center [&>svg]:size-3.5",
+                "flex h-5 shrink-0 items-center [&>svg]:size-3.5",
                 step.status === "completed"
-                  ? "text-success"
+                  ? "text-muted-foreground"
                   : step.status === "running"
                     ? "text-primary"
-                    : "text-muted-foreground/40",
+                    : "text-muted-foreground/70",
               )}
             >
               {step.status === "completed" ? (
-                <CheckIcon />
+                <CheckIcon
+                  className="rounded-full bg-muted-foreground p-0.5 text-background"
+                  strokeWidth={3}
+                />
               ) : step.status === "running" ? (
                 <CircleDotIcon />
               ) : (
-                <CircleIcon />
+                <CircleDashedIcon />
               )}
             </span>
             <span
               className={cn(
                 "min-w-0 flex-1 wrap-anywhere",
                 step.status === "completed"
-                  ? "text-muted-foreground/60"
+                  ? "text-muted-foreground line-through"
                   : step.status === "running"
-                    ? "text-foreground/90"
+                    ? "font-medium text-foreground"
                     : "text-muted-foreground",
               )}
             >
@@ -135,7 +139,7 @@ export function ThreadDetailsTasks({
               {step.text}
             </span>
             {step.durationMs !== undefined ? (
-              <span className="shrink-0 text-3xs/4 text-muted-foreground/50 tabular-nums">
+              <span className="shrink-0 text-3xs/5 text-muted-foreground/50 tabular-nums">
                 {formatDuration(step.durationMs, m)}
               </span>
             ) : null}

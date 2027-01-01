@@ -1549,7 +1549,9 @@ it("shows No Plan on the empty board without replacing the main draft", async ()
     .element(page.getByRole("textbox", { name: "Design and review" }))
     .toHaveValue("Design team");
   await page.getByRole("button", { name: "Discussions", exact: true }).click();
-  await expect.element(page.getByText("Task plan", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Overview", pressed: true, exact: true }))
+    .toBeVisible();
   await page.getByRole("button", { name: "Task Board", exact: true }).click();
   await expect.element(page.getByText("No Plan", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Create plan", { exact: true })).not.toBeInTheDocument();
@@ -1557,7 +1559,9 @@ it("shows No Plan on the empty board without replacing the main draft", async ()
     .element(page.getByRole("button", { name: "List", exact: true }))
     .not.toBeInTheDocument();
   await page.getByRole("button", { name: "Overview", exact: true }).click();
-  await expect.element(page.getByText("Task plan", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Overview", pressed: true, exact: true }))
+    .toBeVisible();
   await page.getByRole("button", { name: "Task Board", exact: true }).click();
   await expect.element(page.getByText("Task plan", { exact: true })).not.toBeInTheDocument();
   await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Keep this draft");
@@ -1722,12 +1726,18 @@ it("keeps a delegated reply separate from the parent draft across the overview",
   await expect
     .element(page.getByRole("button", { name: "Overview", pressed: true, exact: true }))
     .toBeVisible();
-  const tasks = page.getByTestId("thread-subagents-panel").getByRole("region", { name: "Tasks" });
+  const overview = page.getByTestId("thread-subagents-panel");
+  await expect.element(overview.getByRole("region", { name: "Tasks" })).not.toBeInTheDocument();
+  await expect.element(overview.getByText("No Plan", { exact: true })).not.toBeInTheDocument();
+  const details = page.getByRole("button", { name: "Toggle thread details panel" });
+  await details.click();
+  const tasks = page.getByRole("region", { name: "Tasks", exact: true });
   await expect.element(tasks).toBeVisible();
-  expect(tasks.element().textContent).toContain("Inspect layout");
+  expect(tasks.element().textContent).not.toContain("Inspect layout");
   expect(tasks.element().textContent).toContain("Verify panel");
-  await expect.element(tasks.getByRole("button", { name: /Collapse tasks, 1 of 2/ })).toBeVisible();
-  await expect.element(page.getByText("No Plan", { exact: true })).not.toBeInTheDocument();
+  await tasks.getByRole("button", { name: /Expand tasks, 1 of 2/ }).click();
+  expect(tasks.element().textContent).toContain("Inspect layout");
+  await details.click();
   await page.getByRole("button", { name: "Task Board", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search discussions" });
   await expect.element(search).toBeVisible();
