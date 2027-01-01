@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 import { projectTurnText, projectMessageBody, projectEditText } from "./projectPlan.ts";
@@ -8,6 +9,7 @@ it("applies the delegation preference only to normal top-level project messages"
   const body = "Implement the importer and verify it independently";
   const wire = projectTurnText(body, {}, v2ThreadShell, "default");
   expect(wire).toContain("delegate_task");
+  expect(wire).toContain("[项目协作偏好]");
   expect(projectTurnText(body, {}, "new", "default")).toBe(wire);
   expect(projectTurnText(wire, {}, v2ThreadShell, "default")).toBe(wire);
   expect(projectMessageBody(wire)).toBe(body);
@@ -31,5 +33,31 @@ it("applies the delegation preference only to normal top-level project messages"
   }
   for (const text of ["/compact", "![a.png](t3-context://v1/image/ctx_1)", ""]) {
     expect(projectTurnText(text, {}, v2ThreadShell, "default")).toBe(text);
+  }
+});
+
+it("keeps main-chat scheduling instructions exclusive to eligible root turns and their edits", () => {
+  const main = { ...v2ThreadShell, id: ThreadId.make("main-chat-project") };
+  const body = "  Review the importer\n";
+  const wire = projectTurnText(body, {}, main, "default");
+  expect(wire).toContain("[主对话调度职责]");
+  expect(wire).toContain("delegate_task");
+  expect(wire).toContain("t3_thread_send");
+  expect(wire).not.toContain("[项目协作偏好]");
+  expect(projectTurnText(wire, {}, main, "default")).toBe(wire);
+  expect(projectMessageBody(wire)).toBe(body);
+  expect(projectEditText("Edited", wire)).toBe(projectTurnText("Edited", {}, main, "default"));
+
+  const legacy = projectTurnText(body, {}, "new", "default");
+  expect(projectTurnText(legacy, {}, main, "default")).toBe(wire);
+  expect(projectTurnText(body, {}, main, "default")).toBe(wire);
+  const nested = { ...main, lineage: { ...main.lineage, parentThreadId: child.id } };
+  expect(projectTurnText(body, {}, nested, "default")).toBe(body);
+  expect(projectTurnText(body, {}, main, "plan")).toBe(body);
+  const suffixLength = wire.length - body.length;
+  const tooLong = "x".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS - suffixLength + 1);
+  for (const text of ["/compact", tooLong]) {
+    expect(projectTurnText(text, {}, main, "default")).toBe(text);
+    expect(projectEditText(text, wire)).toBe(text);
   }
 });

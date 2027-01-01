@@ -460,8 +460,8 @@ export const McpToolUseCase = Schema.Struct({
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
+  projectComposer: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literal("main-chat")])),
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
-  projectComposer: Schema.optional(Schema.Boolean),
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
   /**
@@ -1438,8 +1438,18 @@ export const buildMessages = (sample: Sample) => {
     }
     if (turn.text) push(turn.role, text(turn.text));
   }
+  const mainChatId = ThreadId.make("main-chat-project-app");
+  const mainChat = {
+    id: mainChatId,
+    lineage: { rootThreadId: mainChatId, parentThreadId: null, relationshipToParent: null },
+  };
   const composerText = testCase.projectComposer
-    ? projectTurnText(testCase.prompt, {}, "new", "default")
+    ? projectTurnText(
+        testCase.prompt,
+        {},
+        testCase.projectComposer === "main-chat" ? mainChat : "new",
+        "default",
+      )
     : testCase.prompt;
   const userText =
     testCase.promptContext === undefined
