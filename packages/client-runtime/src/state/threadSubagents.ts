@@ -569,6 +569,29 @@ export function projectTaskSection(row: ThreadSubagentOverviewRow): ProjectTaskS
   return projectTaskDetail(row)?.trim() ? "completed" : "syncing";
 }
 
+function projectTaskLane(row: ThreadSubagentOverviewRow) {
+  const group = projectTaskSection(row);
+  switch (group) {
+    case "attention":
+    case "failed":
+    case "review":
+      return "attention";
+    case "running":
+    case "pending":
+    case "waiting":
+      return "active";
+    case "completed":
+    case "settled":
+      return "done";
+    default:
+      return "other";
+  }
+}
+
+export function projectTaskLanes(rows: readonly ThreadSubagentOverviewRow[]) {
+  return Arr.groupBy(rows, projectTaskLane);
+}
+
 export const discussionSections = ["attention", "running", "idle", "settled"] as const;
 export type DiscussionSection = (typeof discussionSections)[number];
 

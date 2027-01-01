@@ -1,6 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
-  projectTaskSection,
+  projectTaskLanes,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -16,24 +16,6 @@ type TaskProps = {
   renderTask: (row: ThreadSubagentOverviewRow) => ReactNode;
 };
 
-function lane(row: ThreadSubagentOverviewRow) {
-  const group = projectTaskSection(row);
-  switch (group) {
-    case "attention":
-    case "failed":
-    case "review":
-      return "attention";
-    case "running":
-    case "pending":
-    case "waiting":
-      return "active";
-    case "completed":
-    case "settled":
-      return "done";
-    default:
-      return "other";
-  }
-}
 function useLanes() {
   const gt = useGT();
   return {
@@ -59,7 +41,9 @@ export function ProjectHome({
   );
   const labels = useLanes();
   const recent = rows.toSorted((a, b) => b.sortTimeMs - a.sortTimeMs);
-  const urgent = recent.filter((r) => lane(r) === "attention");
+  const [selected, setSelected] = useState<(typeof lanes)[number] | null>(null);
+  const groups = projectTaskLanes(recent);
+  const visible = selected ? (groups[selected] ?? []) : recent;
   return (
     <div className="space-y-4 text-xs">
       <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -68,12 +52,16 @@ export function ProjectHome({
       </h2>
       <div className="grid grid-cols-2 gap-2">
         {lanes.map((k) => (
-          <div key={k} className="rounded-lg border border-border/70 px-3 py-2">
-            <p className="text-muted-foreground">{labels[k]}</p>
-            <span className="text-lg font-medium tabular-nums">
-              {rows.filter((row) => lane(row) === k).length}
-            </span>
-          </div>
+          <button
+            key={k}
+            type="button"
+            aria-pressed={selected === k}
+            onClick={() => setSelected(selected === k ? null : k)}
+            className="rounded-lg border border-border/70 px-3 py-2 text-start hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-primary"
+          >
+            <span className="block text-muted-foreground">{labels[k]}</span>
+            <span className="text-lg font-medium tabular-nums">{groups[k]?.length ?? 0}</span>
+          </button>
         ))}
       </div>
       {plan.task.trim() ? (
@@ -86,13 +74,15 @@ export function ProjectHome({
           </p>
         </section>
       ) : null}
-      {recent.length > 0 ? (
+      {visible.length > 0 ? (
         <section>
-          <h3 className="mb-1 font-medium">
-            {urgent.length ? labels.attention : gt`Recent tasks`}
-          </h3>
-          {(urgent.length ? urgent : recent).slice(0, 5).map(renderTask)}
+          <h3 className="mb-1 font-medium">{selected ? labels[selected] : gt`Recent tasks`}</h3>
+          {visible.map(renderTask)}
         </section>
+      ) : selected ? (
+        <p className="py-6 text-center text-muted-foreground">
+          <T>No matching discussions</T>
+        </p>
       ) : null}
     </div>
   );
@@ -100,6 +90,7 @@ export function ProjectHome({
 
 export function ProjectBoard({ rows, renderTask }: TaskProps) {
   const labels = useLanes();
+  const groups = projectTaskLanes(rows);
   const [limit, setLimit] = useState(12);
   const gt = useGT();
   if (!rows.length)
@@ -111,7 +102,7 @@ export function ProjectBoard({ rows, renderTask }: TaskProps) {
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] items-start gap-2">
       {lanes.map((key) => {
-        const tasks = rows.filter((row) => lane(row) === key);
+        const tasks = groups[key] ?? [];
         if (!tasks.length) return null;
         return (
           <section key={key} className="min-w-0 space-y-1 rounded-lg bg-muted/40 p-1.5">

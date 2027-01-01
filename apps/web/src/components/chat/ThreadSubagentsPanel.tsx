@@ -1205,6 +1205,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   };
   const tools = !isOverview ? null : section === "home" ? (
     <ProjectHome
+      key={threadKey(threadRef)}
       {...tasks}
       threadRef={threadRef}
       title={currentProject?.title ?? currentThread?.title ?? ""}
