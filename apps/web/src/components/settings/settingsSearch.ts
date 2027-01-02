@@ -1900,6 +1900,18 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/companion",
     searchTerms: [msg("companion instructions diff preview write confirm")],
   },
+  {
+    id: "companion-skills",
+    title: msg("Companion skills"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion skills source version scope enabled harness install")],
+  },
+  {
+    id: "companion-skills-preview",
+    title: msg("Preview Companion skills"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion skills preview conflict target path confirm apply")],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];

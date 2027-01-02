@@ -25,6 +25,7 @@ import {
 } from "./companionSettings.logic";
 import { CompanionInstructionsSection } from "./CompanionInstructionsSection";
 import { CompanionMemorySection } from "./CompanionMemorySection";
+import { CompanionSkillsSection } from "./CompanionSkillsSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -495,6 +496,7 @@ export function CompanionSettingsPanel() {
 
       <CompanionMemorySection extrasReady={extrasReady} />
       <CompanionInstructionsSection extrasReady={extrasReady} />
+      <CompanionSkillsSection extrasReady={extrasReady} />
 
       <SettingsSection
         id="companion-recovery"

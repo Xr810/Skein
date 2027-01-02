@@ -1,4 +1,4 @@
-# Skein Companion (P25/P26/P27)
+# Skein Companion (P25/P26/P27/P28)
 
 Run from the checkout on macOS with Command Line Tools installed.
 
@@ -41,6 +41,9 @@ local command clients). They do not require a token:
 - `GET /v1/manage/instructions?cwd=`
 - `GET /v1/manage/instructions/diff?cwd=&left=&right=&path=&proposed=`
 - `POST /v1/manage/extract` with `{text, authorized:true, project, cwd}`
+- `GET /v1/manage/skills?cwd=&project=`
+- `GET /v1/manage/skills/get?id=&cwd=&project=`
+- `POST /v1/manage/skills/preview` with `{action, id?, path?, cwd?, project?, harness?, scope?, target?}`
 
 Write routes require `Authorization: Bearer` with the session token or the
 token file at `~/Library/Application Support/Skein Companion/token`:
@@ -54,6 +57,7 @@ token file at `~/Library/Application Support/Skein Companion/token`:
 - `POST /v1/manage/import-undo`
 - `POST /v1/manage/extract-confirm` with `{confirm:true, authorized:true, candidates}`
 - `POST /v1/manage/instructions/write` with `{confirm:true, cwd, path, content}`
+- `POST /v1/manage/skills/apply` with `{action, confirm:true, id?, path?, cwd?, project?, harness?, scope?, target?}`
 
 The settings page also accepts these aliases: `GET /v1/memory/search`,
 `GET /v1/memory/item`, `POST /v1/memory/write`, `POST /v1/memory/delete`,
@@ -61,6 +65,15 @@ The settings page also accepts these aliases: `GET /v1/memory/search`,
 `POST /v1/memory/import-undo`, `GET /v1/instructions`,
 `POST /v1/instructions/preview`, and `POST /v1/instructions/write`.
 Kind names `preference`, `decision`, and `summary` map to the stored kinds.
+Skills aliases: `GET /v1/skills?cwd=&project=`, `GET /v1/skills/item?id=`,
+`POST /v1/skills/preview` with `{action, id?, path?, cwd?, project?}`, and
+`POST /v1/skills/apply` with `{action, confirm:true, ...preview fields}`.
+Skill actions are `install`, `update`, `sync`, `disable`, `enable`, and `remove`.
+Inventory records source path, version, scope, and enabled state; missing
+values are `unknown`. Disable and enable reuse T3 `disabledSkills` and
+project overrides in `settings.json`. Writes preview target paths and
+same-name conflicts first, keep user modifications, and removing a shared
+copy does not delete the original.
 
 Search refuses a caller project/cwd/environment that does not match the
 requested scope. Shared memory lives in `memory.json` under Companion home.
@@ -82,11 +95,12 @@ python3 -B ~/Developer/Skein-Companion/mcp.py
 
 Read tools: `companion_status`, `companion_search`, `companion_get`,
 `companion_import_preview`, `companion_instructions`,
-`companion_instructions_diff`, `companion_extract`.
+`companion_instructions_diff`, `companion_extract`, `companion_skills`,
+`companion_skill_get`, `companion_skill_preview`.
 
 Write tools need the local write token: `companion_write`, `companion_delete`,
 `companion_import`, `companion_import_undo`, `companion_instructions_write`,
-`companion_extract_confirm`, `companion_undo`.
+`companion_extract_confirm`, `companion_undo`, `companion_skill_apply`.
 
 MCP caller scope comes from `SKEIN_COMPANION_ENVIRONMENT`,
 `SKEIN_COMPANION_PROJECT`, and `SKEIN_COMPANION_CWD` or the process cwd.

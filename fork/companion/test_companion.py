@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 
 import companion
 import install
+import skills
 import store
 import watcher
 
@@ -29,6 +30,8 @@ class TemporaryHome(unittest.TestCase):
         self.addCleanup(env.stop)
         for module in (companion, watcher, install, store):
             self.patch(module, "HOME", self.home)
+        self.patch(skills, "HOME", self.root)
+        self.patch(skills, "COMPANION_HOME", self.home)
 
     def patch(self, obj, key, value):
         context = patch.object(obj, key, value)
@@ -114,6 +117,7 @@ class Lifecycle(TemporaryHome):
         self.assertTrue((root / "importer.py").exists())
         self.assertTrue((root / "instructions.py").exists())
         self.assertTrue((root / "extract.py").exists())
+        self.assertTrue((root / "skills.py").exists())
         (root / "project").touch()
         with patch("sys.argv", ["install.py", "uninstall"]):
             install.main()
@@ -290,7 +294,8 @@ class MCP(TemporaryHome):
             "companion_delete", "companion_import_preview", "companion_import",
             "companion_import_undo", "companion_instructions", "companion_instructions_diff",
             "companion_instructions_write", "companion_extract", "companion_extract_confirm",
-            "companion_undo"])
+            "companion_undo", "companion_skills", "companion_skill_get",
+            "companion_skill_preview", "companion_skill_apply"])
 
     def test_mcp_search_and_write_permission(self):
         cwd = str(self.root)
@@ -524,3 +529,156 @@ class SharedMemory(CompanionServer):
         preview = self.request("instructions/preview", "POST", body=dict(cwd=str(cwd)))
         self.assertEqual(preview[0], 200)
         self.assertTrue(preview[1]["sources"])
+
+
+def write_skill(directory, name, body, version=None):
+    directory.mkdir(parents=True, exist_ok=True)
+    lines = ["---", f"name: {name}", f"description: {name} skill"]
+    if version:
+        lines.append(f"version: {version}")
+    lines.extend(["---", "", body, ""])
+    (directory / "SKILL.md").write_text("\n".join(lines))
+
+
+class Skills(CompanionServer):
+    def auth(self):
+        return "Bearer " + self.server.token
+
+    def seed(self):
+        userdata = self.root / ".t3/userdata"
+        userdata.mkdir(parents=True)
+        (userdata / "settings.json").write_text(json.dumps(dict(disabledSkills=["muted"])))
+        write_skill(self.root / ".claude/skills/review", "review", "Review carefully.", "1.2.0")
+        write_skill(self.root / ".codex/skills/review", "review", "Codex review.")
+        write_skill(self.root / ".agents/skills/muted", "muted", "Muted skill.")
+        write_skill(self.root / ".agents/skills/shared", "shared", "Original shared skill.")
+        return userdata
+
+    def test_inventory_listing(self):
+        self.seed()
+        listed = self.request("skills")
+        self.assertEqual(listed[0], 200)
+        names = {(item["name"], item["harness"], item["sourcePath"]) for item in listed[1]["skills"]}
+        self.assertIn(("review", "claude", str((self.root / ".claude/skills/review").resolve())), names)
+        self.assertIn(("review", "codex", str((self.root / ".codex/skills/review").resolve())), names)
+        claude = next(item for item in listed[1]["skills"]
+                      if item["harness"] == "claude" and item["name"] == "review")
+        self.assertEqual(claude["version"], "1.2.0")
+        self.assertEqual(claude["scope"], "user")
+        self.assertEqual(claude["enabled"], True)
+        self.assertEqual(claude["path"], str((self.root / ".claude/skills/review/SKILL.md").resolve()))
+        self.assertEqual(claude["source"], claude["sourcePath"])
+        muted = next(item for item in listed[1]["skills"] if item["name"] == "muted")
+        self.assertEqual(muted["enabled"], False)
+        self.assertEqual(muted["enabledSource"], "t3-environment")
+        unknown = next(item for item in listed[1]["skills"]
+                       if item["harness"] == "codex" and item["name"] == "review")
+        self.assertEqual(unknown["version"], "unknown")
+        item = self.request("skills/item?id=" + claude["id"])
+        self.assertEqual(item[0], 200)
+        self.assertEqual(item[1]["skill"]["sourcePath"], claude["sourcePath"])
+        managed = self.request("manage/skills")
+        self.assertEqual(managed[0], 200)
+        self.assertEqual(managed[1]["count"], listed[1]["count"])
+
+    def test_conflict_preview(self):
+        self.seed()
+        source = str(self.root / ".agents/skills/shared")
+        preview = self.request("skills/preview", "POST", body=dict(
+            action="install", path=source, harness="claude"))
+        self.assertEqual(preview[0], 200)
+        self.assertEqual(preview[1]["written"], False)
+        self.assertEqual(preview[1]["targets"][0]["path"],
+                         str(self.root / ".claude/skills/shared"))
+        self.assertEqual(preview[1]["targetPath"], str(self.root / ".claude/skills/shared"))
+        outside = self.request("skills/preview", "POST", body=dict(
+            action="install", path=source, harness="claude",
+            target=str(self.root / "outside")))
+        self.assertEqual(outside[0], 400)
+        write_skill(self.root / ".claude/skills/shared", "shared", "Already here.")
+        conflict = self.request("skills/preview", "POST", body=dict(
+            action="install", path=source, harness="claude"))
+        self.assertEqual(conflict[0], 200)
+        self.assertTrue(conflict[1]["conflicts"])
+        self.assertTrue(conflict[1]["targets"][0]["conflict"])
+        self.assertIn("Already here.", (self.root / ".claude/skills/shared/SKILL.md").read_text())
+        self.assertEqual(self.request("skills/apply", "POST", body=dict(
+            action="install", path=source, harness="claude", confirm=True))[0], 401)
+
+    def test_write_auth(self):
+        self.seed()
+        source = str(self.root / ".agents/skills/shared")
+        self.assertEqual(self.request("skills/preview", "POST", body=dict(
+            action="sync", path=source, harness="claude"))[0], 200)
+        self.assertEqual(self.request("skills/apply", "POST", body=dict(
+            action="sync", path=source, harness="claude", confirm=True))[0], 401)
+        self.assertEqual(self.request("manage/skills/apply", "POST", body=dict(
+            action="disable", id="missing", confirm=True))[0], 401)
+        self.assertFalse((self.root / ".claude/skills/shared").exists())
+        denied = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="sync", path=source, harness="claude"))
+        self.assertEqual(denied[0], 400)
+        applied = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="sync", path=source, harness="claude", confirm=True))
+        self.assertEqual(applied[0], 200)
+        self.assertTrue((self.root / ".claude/skills/shared/SKILL.md").exists())
+        self.assertTrue((self.root / ".agents/skills/shared/SKILL.md").exists())
+
+    def test_remove_shared_keeps_original(self):
+        self.seed()
+        source = self.root / ".agents/skills/shared"
+        original = (source / "SKILL.md").read_text()
+        applied = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="sync", path=str(source), harness="claude", confirm=True))
+        self.assertEqual(applied[0], 200)
+        copy = self.root / ".claude/skills/shared"
+        self.assertTrue((copy / "SKILL.md").exists())
+        listed = self.request("skills")
+        copied = next(item for item in listed[1]["skills"]
+                      if item["sourcePath"] == str(copy.resolve()))
+        self.assertEqual(copied["sharedCopy"], True)
+        preview = self.request("skills/preview", "POST", body=dict(
+            action="remove", id=copied["id"]))
+        self.assertEqual(preview[0], 200)
+        self.assertEqual(preview[1]["keptOriginals"], True)
+        self.assertEqual(self.request("skills/apply", "POST", body=dict(
+            action="remove", id=copied["id"], confirm=True))[0], 401)
+        removed = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="remove", id=copied["id"], confirm=True))
+        self.assertEqual(removed[0], 200)
+        self.assertEqual(removed[1]["keptOriginal"], True)
+        self.assertFalse(copy.exists())
+        self.assertTrue(source.exists())
+        self.assertEqual((source / "SKILL.md").read_text(), original)
+        original_item = next(item for item in self.request("skills")[1]["skills"]
+                             if item["sourcePath"] == str(source.resolve()))
+        refused = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="remove", id=original_item["id"], confirm=True))
+        self.assertEqual(refused[0], 200)
+        self.assertEqual(refused[1]["removed"], False)
+        self.assertTrue(source.exists())
+
+    def test_disable_reuses_official_switch(self):
+        userdata = self.seed()
+        listed = self.request("skills")
+        review = next(item for item in listed[1]["skills"]
+                      if item["harness"] == "claude" and item["name"] == "review")
+        preview = self.request("skills/preview", "POST", body=dict(
+            action="disable", id=review["id"]))
+        self.assertEqual(preview[0], 200)
+        self.assertEqual(preview[1]["targets"][0]["path"], str(userdata / "settings.json"))
+        self.assertEqual(self.request("skills/apply", "POST", body=dict(
+            action="disable", id=review["id"], confirm=True))[0], 401)
+        applied = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="disable", id=review["id"], confirm=True))
+        self.assertEqual(applied[0], 200)
+        settings = json.loads((userdata / "settings.json").read_text())
+        self.assertIn("review", settings["disabledSkills"])
+        disabled = next(item for item in self.request("skills")[1]["skills"]
+                        if item["id"] == review["id"])
+        self.assertEqual(disabled["enabled"], False)
+        enabled = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="enable", id=review["id"], confirm=True))
+        self.assertEqual(enabled[0], 200)
+        settings = json.loads((userdata / "settings.json").read_text())
+        self.assertNotIn("review", [name.lower() for name in settings["disabledSkills"]])

@@ -1,4 +1,4 @@
-"""Loopback-only P25–P27 HTTP worker. The watcher owns its lifetime."""
+"""Loopback-only P25–P28 HTTP worker. The watcher owns its lifetime."""
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import extract
 import importer
 import instructions
+import skills
 import store
 
 HOST = "127.0.0.1"
@@ -40,6 +41,12 @@ READ_ROUTES = {
     ("POST", "/v1/memory/import-preview"),
     ("GET", "/v1/instructions"),
     ("POST", "/v1/instructions/preview"),
+    ("GET", "/v1/manage/skills"),
+    ("GET", "/v1/manage/skills/get"),
+    ("POST", "/v1/manage/skills/preview"),
+    ("GET", "/v1/skills"),
+    ("GET", "/v1/skills/item"),
+    ("POST", "/v1/skills/preview"),
 }
 WRITE_ROUTES = {
     ("POST", "/v1/restart"),
@@ -56,6 +63,8 @@ WRITE_ROUTES = {
     ("POST", "/v1/memory/import"),
     ("POST", "/v1/memory/import-undo"),
     ("POST", "/v1/instructions/write"),
+    ("POST", "/v1/manage/skills/apply"),
+    ("POST", "/v1/skills/apply"),
 }
 ROUTE_ALIASES = {
     ("GET", "/v1/memory/search"): ("GET", "/v1/manage/search"),
@@ -68,6 +77,10 @@ ROUTE_ALIASES = {
     ("POST", "/v1/memory/import"): ("POST", "/v1/manage/import"),
     ("POST", "/v1/memory/import-undo"): ("POST", "/v1/manage/import-undo"),
     ("POST", "/v1/instructions/write"): ("POST", "/v1/manage/instructions/write"),
+    ("GET", "/v1/skills"): ("GET", "/v1/manage/skills"),
+    ("GET", "/v1/skills/item"): ("GET", "/v1/manage/skills/get"),
+    ("POST", "/v1/skills/preview"): ("POST", "/v1/manage/skills/preview"),
+    ("POST", "/v1/skills/apply"): ("POST", "/v1/manage/skills/apply"),
 }
 
 
@@ -329,6 +342,53 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
                 data = extract.confirm(body.get("candidates"), body.get("authorized"),
                                        scope["environment"], scope["project"], scope["cwd"])
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("GET", "/v1/manage/skills"):
+            scope = query_scope(query)
+            if refuse_mismatch(scope):
+                return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+            try:
+                data = skills.inventory(scope["cwd"] or first(query, "cwd"),
+                                        scope["project"] or first(query, "project"))
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("GET", "/v1/manage/skills/get"):
+            scope = query_scope(query)
+            if refuse_mismatch(scope):
+                return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+            try:
+                record = skills.get(first(query, "id"), scope["cwd"] or first(query, "cwd"),
+                                    scope["project"] or first(query, "project"))
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+            if not record:
+                return self.reply(404, {"ok": False, "error": "skill not found"}, origin)
+            data = dict(ok=True, skill=record)
+        elif route == ("POST", "/v1/manage/skills/preview"):
+            try:
+                body = self.read_json()
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                data = skills.preview(body.get("action"), body.get("id"), body.get("path"),
+                                      scope["cwd"] or body.get("cwd"),
+                                      scope["project"] or body.get("project"),
+                                      body.get("harness"), body.get("scope"), body.get("target"))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/skills/apply"):
+            try:
+                body = self.read_json()
+                if body.get("confirm") is not True:
+                    raise ValueError("skill apply requires confirm")
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                data = skills.apply(body.get("action"), body.get("confirm"), body.get("id"),
+                                    body.get("path"), scope["cwd"] or body.get("cwd"),
+                                    scope["project"] or body.get("project"),
+                                    body.get("harness"), body.get("scope"), body.get("target"))
             except (ValueError, json.JSONDecodeError) as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
         elif route == ("POST", "/v1/manage/instructions/write"):

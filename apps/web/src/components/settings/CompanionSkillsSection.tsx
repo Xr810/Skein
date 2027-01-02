@@ -1,0 +1,457 @@
+import { T, useGT } from "gt-react";
+import { useEffect, useRef, useState } from "react";
+
+import { useProjects } from "../../state/entities";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import type { CompanionExtrasView } from "./companionMemory.logic";
+import {
+  COMPANION_SKILL_ACTIONS,
+  applyCompanionSkill,
+  fetchCompanionSkillItem,
+  fetchCompanionSkills,
+  previewCompanionSkill,
+  type CompanionSkillAction,
+  type CompanionSkillItem,
+  type CompanionSkillPreview,
+  type CompanionSkillWriteResult,
+} from "./companionSkills.logic";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
+
+type SkillsLoadState =
+  | { readonly phase: "idle" }
+  | { readonly phase: "loading" }
+  | { readonly phase: "ready"; readonly view: CompanionExtrasView<CompanionSkillItem[]> };
+
+type SkillItemState =
+  | { readonly phase: "idle" }
+  | { readonly phase: "loading" }
+  | { readonly phase: "ready"; readonly view: CompanionExtrasView<CompanionSkillItem> };
+
+type SkillPreviewState =
+  | { readonly phase: "idle" }
+  | { readonly phase: "loading" }
+  | { readonly phase: "ready"; readonly view: CompanionExtrasView<CompanionSkillPreview> };
+
+function skillWriteError(
+  result: Extract<CompanionSkillWriteResult, { ok: false }>,
+  labels: {
+    readonly unavailable: string;
+    readonly session: string;
+    readonly forbidden: string;
+    readonly missing: string;
+    readonly unconfirmed: string;
+    readonly check: string;
+    readonly invalid: string;
+    readonly failed: string;
+  },
+): string {
+  if (result.message) return result.message;
+  switch (result.code) {
+    case "unavailable":
+      return labels.unavailable;
+    case "session":
+      return labels.session;
+    case "forbidden":
+      return labels.forbidden;
+    case "missing":
+      return labels.missing;
+    case "unconfirmed":
+      return labels.unconfirmed;
+    case "check":
+      return labels.check;
+    case "invalid":
+      return labels.invalid;
+    case "write":
+      return labels.failed;
+  }
+}
+
+export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: boolean }) {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const projects = useProjects();
+  const defaultProject = projects.find((project) => project.archivedAt == null) ?? projects[0];
+  const [project, setProject] = useState(defaultProject?.id ?? "");
+  const [cwd, setCwd] = useState(defaultProject?.workspaceRoot ?? "");
+  const [load, setLoad] = useState<SkillsLoadState>({ phase: "idle" });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<SkillItemState>({ phase: "idle" });
+  const [action, setAction] = useState<CompanionSkillAction>("install");
+  const [path, setPath] = useState("");
+  const [preview, setPreview] = useState<SkillPreviewState>({ phase: "idle" });
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const loadGeneration = useRef(0);
+  const detailGeneration = useRef(0);
+
+  const unknown = gt({ context: "companion skill field, value not reported" })`Unknown`;
+  const actionLabel = (value: CompanionSkillAction) => {
+    if (value === "install") return gt({ context: "companion skill action" })`Install`;
+    if (value === "update") return gt({ context: "companion skill action" })`Update`;
+    if (value === "sync") return gt({ context: "companion skill action" })`Sync`;
+    if (value === "disable") return gt({ context: "companion skill action" })`Disable`;
+    if (value === "enable") return gt({ context: "companion skill action" })`Enable`;
+    return gt({ context: "companion skill action" })`Remove`;
+  };
+  const enabledLabel = (value: boolean | null) => {
+    if (value === true) return gt({ context: "companion skill enabled state" })`Enabled`;
+    if (value === false) return gt({ context: "companion skill enabled state" })`Disabled`;
+    return unknown;
+  };
+  const fieldOrUnknown = (value: string | null) => value ?? unknown;
+
+  const readSkills = () => {
+    if (!extrasReady) return;
+    const generation = ++loadGeneration.current;
+    setLoad({ phase: "loading" });
+    void fetchCompanionSkills({ cwd, project }).then((view) => {
+      if (loadGeneration.current !== generation) return;
+      setLoad({ phase: "ready", view });
+    });
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Skills live on a local HTTP service outside React
+  useEffect(() => {
+    if (!extrasReady) return;
+    const generation = ++loadGeneration.current;
+    void fetchCompanionSkills({ cwd, project }).then((view) => {
+      if (loadGeneration.current === generation) setLoad({ phase: "ready", view });
+    });
+    return () => {
+      loadGeneration.current += 1;
+    };
+  }, [cwd, extrasReady, project]);
+
+  const openItem = (id: string) => {
+    setSelectedId(id);
+    setConfirmed(false);
+    setPreview({ phase: "idle" });
+    const generation = ++detailGeneration.current;
+    setDetail({ phase: "loading" });
+    void fetchCompanionSkillItem(id).then((view) => {
+      if (detailGeneration.current !== generation) return;
+      setDetail({ phase: "ready", view });
+      if (view.state === "ready" && view.data.path) setPath(view.data.path);
+    });
+  };
+
+  const runPreview = () => {
+    if (!extrasReady || busy) return;
+    setBusy(true);
+    setConfirmed(false);
+    setPreview({ phase: "loading" });
+    void previewCompanionSkill({
+      action,
+      cwd,
+      project,
+      ...(selectedId ? { id: selectedId } : {}),
+      ...(path.trim() ? { path: path.trim() } : {}),
+    })
+      .then((view) => setPreview({ phase: "ready", view }))
+      .finally(() => setBusy(false));
+  };
+
+  const applyChange = () => {
+    if (!extrasReady || busy) return;
+    setBusy(true);
+    void applyCompanionSkill({
+      action,
+      cwd,
+      project,
+      confirmed,
+      ...(selectedId ? { id: selectedId } : {}),
+      ...(path.trim() ? { path: path.trim() } : {}),
+    })
+      .then((result) => {
+        if (!result.ok) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`Companion did not change this skill`,
+              description: skillWriteError(result, {
+                unavailable: gt`Companion is unavailable.`,
+                session: gt`Companion refused a write session.`,
+                forbidden: gt`Companion refused the write token.`,
+                missing: gt`Companion skills extras are unavailable.`,
+                unconfirmed: gt`Confirm the skill change before continuing.`,
+                check: gt`Companion could not complete the write check.`,
+                invalid: gt`Choose a skill or enter a path before applying.`,
+                failed: gt`Companion could not apply this skill change.`,
+              }),
+            }),
+          );
+          return;
+        }
+        setConfirmed(false);
+        setPreview({ phase: "idle" });
+        readSkills();
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const view = load.phase === "ready" ? load.view : null;
+  const extrasMissing = view?.state === "missing";
+  const items = view?.state === "ready" ? view.data : [];
+  const detailItem =
+    detail.phase === "ready" && detail.view.state === "ready" ? detail.view.data : null;
+  const previewView = preview.phase === "ready" ? preview.view : null;
+  const previewData = previewView?.state === "ready" ? previewView.data : null;
+  const previewBlocked = previewData?.allowed === false;
+  const canPreview =
+    action === "install" ? path.trim().length > 0 || selectedId !== null : selectedId !== null;
+
+  return (
+    <SettingsSection
+      id="companion-skills"
+      title={gt({ context: "companion skills section" })`Skills`}
+      description={gt`Inspect local skills across harnesses, then preview install, update, sync, disable, enable, or remove before any write.`}
+    >
+      {!extrasReady ? (
+        <SettingsRow
+          title={gt`Skills extras`}
+          description={gt`Companion skills stay off until the local service is running. Chat still works.`}
+          status={gt({ context: "companion process state" })`Unavailable`}
+        />
+      ) : extrasMissing ? (
+        <SettingsRow
+          title={gt`Skills extras`}
+          description={gt`This Companion does not expose skills extras yet. Status, management, memory, and instructions still work. Chat still works.`}
+          status={gt({ context: "companion process state" })`Unavailable`}
+        />
+      ) : (
+        <>
+          <SettingsRow
+            {...setting("companion-skills")}
+            description={gt`Reads do not need a write token. Unknown source, version, scope, and enabled values stay unknown.`}
+          >
+            <div className="space-y-2 px-3 pb-3 sm:px-4">
+              <div className="grid gap-2 @min-[32rem]/settings-row:grid-cols-2">
+                <Input
+                  size="sm"
+                  value={project}
+                  onChange={(event) => setProject(event.target.value)}
+                  placeholder={gt`Project`}
+                  aria-label={gt`Project`}
+                />
+                <Input
+                  size="sm"
+                  font="mono"
+                  value={cwd}
+                  onChange={(event) => setCwd(event.target.value)}
+                  placeholder={gt`Working directory`}
+                  aria-label={gt`Working directory`}
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={readSkills}
+                disabled={load.phase === "loading"}
+              >
+                <T>Refresh</T>
+              </Button>
+              {load.phase === "loading" ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>Loading skills…</T>
+                </p>
+              ) : null}
+              {view?.state === "unavailable" || view?.state === "error" ? (
+                <p className="text-xs text-muted-foreground">
+                  {view.state === "error" && view.message
+                    ? view.message
+                    : gt`Companion skills could not be read.`}
+                </p>
+              ) : null}
+              {view?.state === "ready" && items.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>No local skills were reported for this scope.</T>
+                </p>
+              ) : null}
+              <div role="list" className="space-y-1">
+                {items.map((item) => (
+                  <div key={item.id} className="flex flex-col items-start gap-1 py-1">
+                    <p className="text-sm wrap-anywhere">{item.name ?? item.id}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {gt`Source ${{ source: fieldOrUnknown(item.source) }} · Version ${{ version: fieldOrUnknown(item.version) }} · Scope ${{ scope: fieldOrUnknown(item.scope) }} · ${{ enabled: enabledLabel(item.enabled) }}`}
+                    </p>
+                    {item.path ? (
+                      <p dir="ltr" className="select-text font-mono text-xs wrap-anywhere">
+                        {item.path}
+                      </p>
+                    ) : null}
+                    <Button size="xs" variant="ghost" onClick={() => openItem(item.id)}>
+                      <T>Inspect skill</T>
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </SettingsRow>
+
+          {selectedId ? (
+            <SettingsRow
+              title={gt`Skill details`}
+              description={gt`The stored skill and the source, version, scope, and enabled state Companion reports.`}
+            >
+              <div className="space-y-2 px-3 pb-3 text-sm sm:px-4">
+                {detail.phase === "loading" ? (
+                  <p className="text-xs text-muted-foreground">
+                    <T>Loading skill…</T>
+                  </p>
+                ) : null}
+                {detail.phase === "ready" && detail.view.state !== "ready" ? (
+                  <p className="text-xs text-muted-foreground">
+                    <T>This skill could not be loaded.</T>
+                  </p>
+                ) : null}
+                {detailItem ? (
+                  <>
+                    <p className="wrap-anywhere">{detailItem.name ?? detailItem.id}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {gt`Source ${{ source: fieldOrUnknown(detailItem.source) }}`}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {gt`Version ${{ version: fieldOrUnknown(detailItem.version) }}`}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {gt`Scope ${{ scope: fieldOrUnknown(detailItem.scope) }}`}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {enabledLabel(detailItem.enabled)}
+                    </p>
+                    {detailItem.path ? (
+                      <p dir="ltr" className="select-text font-mono text-xs wrap-anywhere">
+                        {detailItem.path}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            </SettingsRow>
+          ) : null}
+
+          <SettingsRow
+            {...setting("companion-skills-preview")}
+            description={gt`Preview the target path and same-name conflicts. Writes stay off until you confirm and the write check succeeds.`}
+          >
+            <div className="space-y-2 px-3 pb-3 sm:px-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={action}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    setAction(value as CompanionSkillAction);
+                    setConfirmed(false);
+                    setPreview({ phase: "idle" });
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Skill action`} className="max-w-40">
+                    <SelectValue>{actionLabel(action)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="start" alignItemWithTrigger={false}>
+                    {COMPANION_SKILL_ACTIONS.map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {actionLabel(value)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+                <Input
+                  size="sm"
+                  font="mono"
+                  value={path}
+                  onChange={(event) => {
+                    setPath(event.target.value);
+                    setConfirmed(false);
+                    setPreview({ phase: "idle" });
+                  }}
+                  placeholder={gt`Skill path`}
+                  aria-label={gt`Skill path`}
+                  className="min-w-40 flex-1"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={runPreview}
+                  disabled={busy || !canPreview}
+                >
+                  <T>Preview skill change</T>
+                </Button>
+              </div>
+              {preview.phase === "loading" ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>Previewing skill change…</T>
+                </p>
+              ) : null}
+              {previewView?.state === "missing" ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>Companion skills extras are unavailable.</T>
+                </p>
+              ) : null}
+              {previewView?.state === "unavailable" || previewView?.state === "error" ? (
+                <p className="text-xs text-muted-foreground">
+                  {previewView.state === "error" && previewView.message
+                    ? previewView.message
+                    : gt`Companion could not preview this skill change.`}
+                </p>
+              ) : null}
+              {previewData ? (
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">
+                    {gt`Target path ${{ path: previewData.targetPath ?? unknown }}`}
+                  </p>
+                  {previewData.targetPath ? (
+                    <p dir="ltr" className="select-text font-mono text-xs wrap-anywhere">
+                      {previewData.targetPath}
+                    </p>
+                  ) : null}
+                  {previewData.summary ? (
+                    <p className="text-xs text-muted-foreground">{previewData.summary}</p>
+                  ) : null}
+                  {previewData.conflicts.length > 0 ? (
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium">
+                        <T>Same-name conflicts</T>
+                      </p>
+                      {previewData.conflicts.map((conflict) => (
+                        <p key={conflict.id} className="text-xs text-muted-foreground">
+                          {conflict.summary}
+                          {conflict.path ? ` · ${conflict.path}` : ""}
+                        </p>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      <T>No same-name conflicts were reported.</T>
+                    </p>
+                  )}
+                </div>
+              ) : null}
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  checked={confirmed}
+                  onCheckedChange={(value) => setConfirmed(value === true)}
+                />
+                <span>
+                  <T>I reviewed the preview and want Companion to apply this skill change.</T>
+                </span>
+              </label>
+              <Button
+                size="sm"
+                onClick={applyChange}
+                disabled={busy || !confirmed || previewData === null || previewBlocked}
+              >
+                <T>Apply skill change</T>
+              </Button>
+            </div>
+          </SettingsRow>
+        </>
+      )}
+    </SettingsSection>
+  );
+}

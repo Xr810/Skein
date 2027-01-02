@@ -138,6 +138,51 @@ TOOLS = (
          description="Undo the last shared-memory mutation. Requires the local write token.",
          inputSchema=dict(type="object", properties={}, additionalProperties=False),
          annotations=dict(readOnlyHint=False, destructiveHint=True)),
+    dict(name="companion_skills",
+         description="List local Harness skills with source path, version, scope, and enabled state.",
+         inputSchema=dict(type="object",
+                          properties=dict(cwd=dict(type="string"),
+                                          project=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_skill_get",
+         description="Get one inventoried skill by id.",
+         inputSchema=dict(type="object",
+                          properties=dict(id=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          project=dict(type="string")),
+                          required=["id"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_skill_preview",
+         description="Preview install, update, sync, disable, enable, or remove. Does not write.",
+         inputSchema=dict(type="object",
+                          properties=dict(action=dict(type="string"),
+                                          id=dict(type="string"),
+                                          path=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          project=dict(type="string"),
+                                          harness=dict(type="string"),
+                                          scope=dict(type="string"),
+                                          target=dict(type="string")),
+                          required=["action"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_skill_apply",
+         description="Apply a previewed skill action after confirmation. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(action=dict(type="string"),
+                                          confirm=dict(type="boolean"),
+                                          id=dict(type="string"),
+                                          path=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          project=dict(type="string"),
+                                          harness=dict(type="string"),
+                                          scope=dict(type="string"),
+                                          target=dict(type="string")),
+                          required=["action", "confirm"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=True)),
 )
 
 
@@ -281,6 +326,20 @@ def call_tool(name, arguments):
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     if name == "companion_undo":
         status, payload = http("POST", "/v1/manage/undo", {}, write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_skills":
+        query = urlencode(scoped_query(arguments))
+        status, payload = http("GET", "/v1/manage/skills?" + query)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_skill_get":
+        query = urlencode(scoped_query(arguments, dict(id=arguments.get("id"))))
+        status, payload = http("GET", "/v1/manage/skills/get?" + query)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_skill_preview":
+        status, payload = http("POST", "/v1/manage/skills/preview", scoped_body(arguments))
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_skill_apply":
+        status, payload = http("POST", "/v1/manage/skills/apply", scoped_body(arguments), write=True)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     raise KeyError(name)
 
