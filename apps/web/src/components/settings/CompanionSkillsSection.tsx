@@ -28,6 +28,19 @@ import {
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
+const destinations = [
+  "claude",
+  "codex",
+  "agents",
+  "cursor",
+  "opencode",
+  "grok",
+  "antigravity",
+  "fx",
+  "pi",
+  "kiro",
+] as const;
+
 type SkillsLoadState =
   | { readonly phase: "idle" }
   | { readonly phase: "loading" }
@@ -92,6 +105,9 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SkillItemState>({ phase: "idle" });
   const [action, setAction] = useState<CompanionSkillAction>("install");
+  const [harness, setHarness] = useState<string>("");
+  const [targetScope, setTargetScope] = useState<"user" | "project">("user");
+  const copying = action === "install" || action === "sync";
   const [path, setPath] = useState("");
   const [preview, setPreview] = useState<SkillPreviewState>({ phase: "idle" });
   const [confirmed, setConfirmed] = useState(false);
@@ -139,29 +155,31 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
 
   const openItem = (id: string) => {
     setSelectedId(id);
+    setPath("");
     setConfirmed(false);
     setPreview({ phase: "idle" });
     const generation = ++detailGeneration.current;
     setDetail({ phase: "loading" });
-    void fetchCompanionSkillItem(id).then((view) => {
+    void fetchCompanionSkillItem(id, undefined, undefined, { cwd, project }).then((view) => {
       if (detailGeneration.current !== generation) return;
       setDetail({ phase: "ready", view });
       if (view.state === "ready" && view.data.path) setPath(view.data.path);
     });
   };
 
+  const request = {
+    action,
+    cwd,
+    project,
+    ...(copying ? { harness, scope: targetScope } : {}),
+    ...(selectedId ? { id: selectedId } : { path: path.trim() }),
+  };
   const runPreview = () => {
     if (!extrasReady || busy) return;
     setBusy(true);
     setConfirmed(false);
     setPreview({ phase: "loading" });
-    void previewCompanionSkill({
-      action,
-      cwd,
-      project,
-      ...(selectedId ? { id: selectedId } : {}),
-      ...(path.trim() ? { path: path.trim() } : {}),
-    })
+    void previewCompanionSkill(request)
       .then((view) => setPreview({ phase: "ready", view }))
       .finally(() => setBusy(false));
   };
@@ -211,16 +229,16 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
       );
       return;
     }
+    if (!previewData.previewId) return;
     setBusy(true);
     void applyCompanionSkill({
-      action,
-      cwd,
-      project,
+      ...request,
       confirmed,
-      ...(selectedId ? { id: selectedId } : {}),
-      ...(path.trim() ? { path: path.trim() } : {}),
+      previewId: previewData.previewId,
     })
       .then((result) => {
+        setConfirmed(false);
+        setPreview({ phase: "idle" });
         if (!result.ok) {
           toastManager.add(
             stackedThreadToast({
@@ -240,8 +258,9 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
           );
           return;
         }
-        setConfirmed(false);
-        setPreview({ phase: "idle" });
+        setSelectedId(null);
+        setPath("");
+        setDetail({ phase: "idle" });
         readSkills();
       })
       .finally(() => setBusy(false));
@@ -255,11 +274,17 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
   const previewView = preview.phase === "ready" ? preview.view : null;
   const previewData = previewView?.state === "ready" ? previewView.data : null;
   const previewBlocked =
-    previewData?.allowed === false ||
+    !canWrite ||
+    (copying && targetScope === "project" && !projectTarget) ||
+    previewData?.allowed !== true ||
+    (!isSwitch && !previewData.previewId) ||
     (isSwitch &&
       (!validScope || !canWrite || !items.some((item) => item.id === selectedId && item.name)));
   const canPreview =
-    action === "install" ? path.trim().length > 0 || selectedId !== null : selectedId !== null;
+    detail.phase !== "loading" &&
+    (copying
+      ? Boolean(harness && (targetScope === "user" || projectTarget) && (path.trim() || selectedId))
+      : selectedId !== null);
 
   return (
     <SettingsSection
@@ -287,21 +312,37 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
           >
             <div className="space-y-2 px-3 pb-3 sm:px-4">
               <div className="grid gap-2 @min-[32rem]/settings-row:grid-cols-2">
-                <Input
-                  size="sm"
-                  value={project}
+                <Select
                   disabled={busy}
-                  onChange={(event) => {
-                    setProject(event.target.value);
+                  value={project || "__environment"}
+                  onValueChange={(id) => {
+                    if (!id) return;
+                    const selected = projects.find((item) => item.id === id);
+                    setProject(selected?.id ?? "");
+                    setCwd(selected?.workspaceRoot ?? "");
                     setConfirmed(false);
                     setSelectedId(null);
                     setPath("");
                     detailGeneration.current++;
+                    setDetail({ phase: "idle" });
+                    setLoad({ phase: "idle" });
                     setPreview({ phase: "idle" });
                   }}
-                  placeholder={gt`Project`}
-                  aria-label={gt`Project`}
-                />
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Project`}>
+                    <SelectValue>
+                      {projects.find((item) => item.id === project)?.title ?? gt`Environment`}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="start" alignItemWithTrigger={false}>
+                    <SelectItem value="__environment">{gt`Environment`}</SelectItem>
+                    {projects.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.title}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
                 <Input
                   size="sm"
                   font="mono"
@@ -313,6 +354,8 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                     setSelectedId(null);
                     setPath("");
                     detailGeneration.current++;
+                    setDetail({ phase: "idle" });
+                    setLoad({ phase: "idle" });
                     setPreview({ phase: "idle" });
                   }}
                   placeholder={gt`Working directory`}
@@ -347,7 +390,12 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
               <div role="list" className="space-y-1">
                 {items.map((item) => (
                   <div key={item.id} className="flex flex-col items-start gap-1 py-1">
-                    <p className="text-sm wrap-anywhere">{item.name ?? item.id}</p>
+                    <p className="text-sm wrap-anywhere">
+                      {item.name ?? item.id} · {item.harness ?? unknown}
+                    </p>
+                    {item.originalPath ? (
+                      <p className="text-xs text-muted-foreground wrap-anywhere">{gt`Shared copy of ${{ original: item.originalPath }}`}</p>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">
                       {gt`Source ${{ source: fieldOrUnknown(item.source) }} · Version ${{ version: fieldOrUnknown(item.version) }} · Scope ${{ scope: fieldOrUnknown(item.scope) }} · ${{ enabled: enabledLabel(skillEnabled(item)) }}`}
                     </p>
@@ -439,13 +487,63 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                     ))}
                   </SelectPopup>
                 </Select>
+                {copying ? (
+                  <>
+                    <Select
+                      disabled={busy}
+                      value={harness || null}
+                      onValueChange={(value) => {
+                        if (!value) return;
+                        setHarness(value);
+                        setConfirmed(false);
+                        setPreview({ phase: "idle" });
+                      }}
+                    >
+                      <SelectTrigger size="sm" aria-label={gt`Destination harness`}>
+                        <SelectValue>{harness || gt`Choose a harness`}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        {destinations.map((id) => (
+                          <SelectItem key={id} value={id}>
+                            {id}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                    <Select
+                      disabled={busy}
+                      value={targetScope}
+                      onValueChange={(value) => {
+                        if (value !== "project" && value !== "user") return;
+                        setTargetScope(value);
+                        setConfirmed(false);
+                        setPreview({ phase: "idle" });
+                      }}
+                    >
+                      <SelectTrigger size="sm" aria-label={gt`Destination scope`}>
+                        <SelectValue>
+                          {targetScope === "project" ? gt`Project` : gt`User`}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        <SelectItem value="user">{gt`User`}</SelectItem>
+                        <SelectItem
+                          value="project"
+                          disabled={!projectTarget}
+                        >{gt`Project`}</SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  </>
+                ) : null}
                 <Input
                   size="sm"
                   font="mono"
-                  disabled={busy || isSwitch}
+                  disabled={busy || !copying || detail.phase === "loading"}
                   value={path}
                   onChange={(event) => {
                     setPath(event.target.value);
+                    setSelectedId(null);
+                    setDetail({ phase: "idle" });
                     setConfirmed(false);
                     setPreview({ phase: "idle" });
                   }}
@@ -481,9 +579,24 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
               ) : null}
               {previewData ? (
                 <div className="space-y-1">
+                  {previewData.originalPath ? (
+                    <p className="text-xs wrap-anywhere">
+                      {gt`Original skill ${{ path: previewData.originalPath }}`}
+                    </p>
+                  ) : null}
+                  {action === "update" && previewData.sourceVersion ? (
+                    <p className="text-xs">
+                      {gt`Version ${{ current: detailItem?.version ?? unknown }} → ${{ next: previewData.sourceVersion }}`}
+                    </p>
+                  ) : null}
                   <p className="text-xs text-muted-foreground">
-                    {gt`Target path ${{ path: previewData.targetPath ?? unknown }}`}
+                    <T>Target path</T>
                   </p>
+                  {previewBlocked && !previewData.summary && !previewData.conflicts.length ? (
+                    <p className="text-xs text-muted-foreground">
+                      <T>This change is unavailable. Check permissions and preview again.</T>
+                    </p>
+                  ) : null}
                   {previewData.targetPath ? (
                     <p dir="ltr" className="select-text font-mono text-xs wrap-anywhere">
                       {previewData.targetPath}
@@ -513,6 +626,7 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
               ) : null}
               <label className="flex items-start gap-2 text-sm">
                 <Checkbox
+                  disabled={busy || previewBlocked}
                   checked={confirmed}
                   onCheckedChange={(value) => setConfirmed(value === true)}
                 />

@@ -196,6 +196,7 @@ TOOLS = (
          inputSchema=dict(type="object",
                           properties=dict(action=dict(type="string"),
                                           confirm=dict(type="boolean"),
+                                          previewId=dict(type="string"),
                                           id=dict(type="string"),
                                           path=dict(type="string"),
                                           cwd=dict(type="string"),

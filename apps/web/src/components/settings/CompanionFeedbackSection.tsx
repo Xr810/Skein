@@ -1,5 +1,10 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { isElectron } from "~/env";
+import { useProjects } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
 
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -11,6 +16,9 @@ import type { CompanionExtrasView } from "./companionMemory.logic";
 import {
   correctCompanionFeedback,
   fetchCompanionFeedback,
+  fetchFeedbackCollection,
+  saveFeedbackCollection,
+  type FeedbackCollection,
   type CompanionEvalWriteResult,
   type CompanionFeedbackItem,
 } from "./companionEval.logic";
@@ -70,13 +78,147 @@ function flagValue(value: FlagDraft): boolean | null {
   return null;
 }
 
+function CollectionControls() {
+  const gt = useGT();
+  const env = usePrimaryEnvironmentId();
+  const projects = useProjects().filter(
+    (p) => p.environmentId === env && !p.archivedAt && !p.isScratch,
+  );
+  const [id, setId] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [policy, setPolicy] = useState<FeedbackCollection | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const selected = projects.find((p) => p.id === id);
+  const active = policy?.enabled ? policy.projectId : null;
+  const activeName = projects.find((p) => p.id === active)?.title ?? active;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the Companion grant for the current primary environment.
+  useEffect(() => {
+    let live = true;
+    void fetchFeedbackCollection().then((value) => {
+      if (live) {
+        setPolicy(value);
+        setBusy(false);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function update(action: "enable" | "disable" | "refresh") {
+    if (busy || (action === "enable" && (!selected || !confirmed))) return;
+    setBusy(true);
+    setConfirmed(false);
+    const result =
+      action === "refresh"
+        ? null
+        : await saveFeedbackCollection(
+            action === "disable" ? { enabled: false } : { enabled: true, projectId: id, confirmed },
+          );
+    const actual = await fetchFeedbackCollection();
+    setPolicy(actual);
+    setFailed(
+      result !== null &&
+        (!result.ok ||
+          !actual ||
+          (action === "disable" ? actual.enabled : !actual.enabled || actual.projectId !== id)),
+    );
+    setId("");
+    setBusy(false);
+  }
+
+  return (
+    <SettingsRow
+      title={gt`Collect local Worker results`}
+      description={gt`Companion collects metadata only for Workers started after you enable collection for one project. It saves IDs, model, timing, token counts and completion. It excludes prompts and replies. You decide whether to accept the work.`}
+    >
+      <div className="space-y-2 px-3 pb-3 sm:px-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status" className="text-sm wrap-anywhere">
+            {busy
+              ? gt`Checking…`
+              : !policy
+                ? gt`Collection status unavailable`
+                : policy.enabled
+                  ? gt`On for ${{ project: activeName ?? policy.projectId }} since ${{ date: new Date(policy.since).toLocaleString() }}`
+                  : gt`Off`}
+          </span>
+          {policy?.enabled && (
+            <Button size="sm" disabled={busy} onClick={() => void update("disable")}>
+              <T>Stop collecting</T>
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void update("refresh")}
+          >
+            <T>Refresh status</T>
+          </Button>
+        </div>
+        {failed && (
+          <p role="alert" className="text-sm">
+            <T>Could not verify the change. Check the current status.</T>
+          </p>
+        )}
+        {policy?.enabled === false && (
+          <>
+            <Select
+              value={id || null}
+              disabled={busy}
+              onValueChange={(value) => {
+                setId(value ?? "");
+                setConfirmed(false);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Project for feedback collection`}>
+                <span className="truncate">{selected?.title ?? gt`Choose a project`}</span>
+              </SelectTrigger>
+              <SelectPopup>
+                {projects.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.title} · {p.workspaceRoot}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            {selected && (
+              <label className="flex items-start gap-2 text-sm wrap-anywhere">
+                <Checkbox
+                  checked={confirmed}
+                  disabled={busy}
+                  onCheckedChange={(v) => setConfirmed(v === true)}
+                />
+                {gt`Allow local metadata collection for ${{ project: selected.title }} (${{ path: selected.workspaceRoot }}).`}
+              </label>
+            )}
+            <Button
+              size="sm"
+              disabled={busy || !selected || !confirmed}
+              onClick={() => void update("enable")}
+            >
+              <T>Start collecting</T>
+            </Button>
+          </>
+        )}
+      </div>
+    </SettingsRow>
+  );
+}
+
 export function CompanionFeedbackSection({ extrasReady }: { readonly extrasReady: boolean }) {
   const gt = useGT();
+  const env = usePrimaryEnvironmentId();
+  const canManage = useEnvironmentScope(env, AuthSettingsWriteScope);
   const setting = useSearchableSetting();
   const [task, setTask] = useState("");
   const [load, setLoad] = useState<FeedbackLoadState>({ phase: "idle" });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [completion, setCompletion] = useState<FlagDraft>("unknown");
+  const [accepted, setAccepted] = useState<FlagDraft>("unknown");
   const [rework, setRework] = useState<FlagDraft>("unknown");
   const [usage, setUsage] = useState("");
   const [comment, setComment] = useState("");
@@ -96,7 +238,7 @@ export function CompanionFeedbackSection({ extrasReady }: { readonly extrasReady
   };
 
   const metricsLine = (item: CompanionFeedbackItem) =>
-    gt`Version ${{ version: fieldOrUnknown(item.version) }} · Date ${{ date: fieldOrUnknown(item.date) }} · Completion ${{ completion: flagOrUnknown(item.completion) }} · Rework ${{ rework: flagOrUnknown(item.rework) }} · Usage ${{ usage: fieldOrUnknown(item.usage) }}`;
+    gt`Version ${{ version: fieldOrUnknown(item.version) }} · Date ${{ date: fieldOrUnknown(item.date) }} · Completion ${{ completion: flagOrUnknown(item.completion) }} · Accepted ${{ accepted: flagOrUnknown(item.accepted) }} · Rework ${{ rework: flagOrUnknown(item.rework) }} · Usage ${{ usage: fieldOrUnknown(item.usage) }}`;
 
   const readFeedback = () => {
     if (!extrasReady) return;
@@ -123,6 +265,7 @@ export function CompanionFeedbackSection({ extrasReady }: { readonly extrasReady
   const openItem = (item: CompanionFeedbackItem) => {
     setSelectedId(item.id);
     setCompletion(flagDraft(item.completion));
+    setAccepted(flagDraft(item.accepted));
     setRework(flagDraft(item.rework));
     setUsage(item.usage ?? "");
     setComment(item.comment ?? "");
@@ -136,6 +279,7 @@ export function CompanionFeedbackSection({ extrasReady }: { readonly extrasReady
       id: selectedId,
       confirmed,
       completion: flagValue(completion),
+      accepted: flagValue(accepted),
       rework: flagValue(rework),
       usage: usage.trim() ? usage.trim() : null,
       comment: comment.trim() ? comment.trim() : null,
@@ -191,6 +335,7 @@ export function CompanionFeedbackSection({ extrasReady }: { readonly extrasReady
         />
       ) : (
         <>
+          {canManage && (isElectron || import.meta.env.DEV) && <CollectionControls key={env} />}
           <SettingsRow
             {...setting("companion-feedback")}
             description={gt`Reads do not need a write token. Filter by task when you know the task id.`}
@@ -251,7 +396,7 @@ export function CompanionFeedbackSection({ extrasReady }: { readonly extrasReady
           {selected ? (
             <SettingsRow
               {...setting("companion-feedback-correct")}
-              description={gt`Correct completion, rework, usage, or the comment. Writes stay off until you confirm and the write check succeeds.`}
+              description={gt`Completion tracks execution. Only confirmed acceptance or rejection counts toward the success rate.`}
             >
               <div className="space-y-2 px-3 pb-3 sm:px-4">
                 <p className="text-sm wrap-anywhere">{selected.task ?? selected.id}</p>
@@ -266,6 +411,23 @@ export function CompanionFeedbackSection({ extrasReady }: { readonly extrasReady
                   >
                     <SelectTrigger size="sm" aria-label={gt`Completion`} className="max-w-40">
                       <SelectValue>{flagLabel(completion)}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup align="start" alignItemWithTrigger={false}>
+                      <SelectItem value="unknown">{unknown}</SelectItem>
+                      <SelectItem value="yes">{yes}</SelectItem>
+                      <SelectItem value="no">{no}</SelectItem>
+                    </SelectPopup>
+                  </Select>
+                  <Select
+                    value={accepted}
+                    onValueChange={(value) => {
+                      if (!value) return;
+                      setAccepted(value as FlagDraft);
+                      setConfirmed(false);
+                    }}
+                  >
+                    <SelectTrigger size="sm" aria-label={gt`Accepted`}>
+                      <SelectValue>{gt`Accepted · ${{ answer: flagLabel(accepted) }}`}</SelectValue>
                     </SelectTrigger>
                     <SelectPopup align="start" alignItemWithTrigger={false}>
                       <SelectItem value="unknown">{unknown}</SelectItem>

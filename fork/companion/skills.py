@@ -23,10 +23,10 @@ SKIP_DIRS = {
 }
 FRONTMATTER = re.compile(r"^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)")
 FIELD = re.compile(r"(?m)^([A-Za-z0-9_-]+):\s*(.*)$")
-LOCK = threading.Lock()
+LOCK = threading.RLock()
 ACTIONS = ("install", "update", "sync", "disable", "enable", "remove")
 
-# Presence is a home directory or a CLI name. Skill roots are scanned only when present.
+# Project roots may exist even if the CLI is absent from the launch agent PATH.
 HARNESSES = (
     dict(id="claude", bins=("claude",), homes=(".claude",),
          user=((".claude", "skills"),),
@@ -189,7 +189,7 @@ def skill_dir(path):
 
 def dir_hash(directory):
     root = Path(directory)
-    if not root.is_dir():
+    if root.is_symlink() or not root.is_dir():
         return None
     digest = hashlib.sha256()
     try:
@@ -227,7 +227,7 @@ def dump_copies(state):
 def copy_record_for(path):
     resolved = os.path.realpath(str(path))
     for item in load_copies()["copies"]:
-        if os.path.realpath(str(item.get("copyPath") or "")) == resolved:
+        if item.get("copyPath") == resolved:
             return item
     return None
 
@@ -408,7 +408,7 @@ def harness_roots(cwd=None):
     roots = []
     home = user_home()
     cwd_path = Path(store.normalize_cwd(cwd)) if store.normalize_cwd(cwd) else None
-    for spec in present_harnesses():
+    for spec in HARNESSES:
         for parts in spec["user"]:
             roots.append(dict(harness=spec["id"], scope="user", root=home.joinpath(*parts),
                               version=None, plugin=None))
@@ -494,7 +494,7 @@ def record_from_dir(directory, harness, scope, switches, version=None, plugin=No
         name=name,
         path=str(skill_file.resolve()) if skill_file.exists() else path,
         sourcePath=path,
-        harness=harness,
+        harness=(copy or {}).get("harness") or harness,
         version=unknown(found_version),
         scope=scope or "unknown",
         enabled=enabled,
@@ -503,7 +503,6 @@ def record_from_dir(directory, harness, scope, switches, version=None, plugin=No
         sharedCopy=copy is not None,
         originalPath=copy.get("originalPath") if copy else None,
         plugin=plugin,
-        hash=dir_hash(directory),
     )
 
 
@@ -516,11 +515,12 @@ def inventory(cwd=None, project=None):
         if not directory.exists():
             continue
         for skill_directory in walk_skills(directory):
-            key = (root["harness"], str(skill_directory.resolve()))
+            key = str(skill_directory.resolve())
             if key in seen:
                 continue
             seen.add(key)
-            record = record_from_dir(skill_directory, root["harness"], root["scope"],
+            harness = "agents" if directory.parent.name == ".agents" else root["harness"]
+            record = record_from_dir(skill_directory, harness, root["scope"],
                                      switches, root.get("version"), root.get("plugin"))
             if record:
                 records.append(record)
@@ -570,10 +570,12 @@ def install_root(harness, cwd=None, scope="user"):
         raise ValueError("unknown harness")
     if scope == "project":
         cwd = store.normalize_cwd(cwd)
-        if not cwd:
-            raise ValueError("project install requires a cwd")
+        if not cwd or not Path(cwd).is_dir():
+            raise ValueError("project install requires an existing cwd")
         parts = spec["project"][0] if spec["project"] else spec["install"]
         return Path(cwd).joinpath(*parts)
+    if scope != "user":
+        raise ValueError("unknown target scope")
     return user_home().joinpath(*spec["install"])
 
 
@@ -604,12 +606,69 @@ def user_modified(copy):
     return current != recorded
 
 
+def checked_root(harness, cwd, scope, target):
+    root = install_root(harness, cwd, scope)
+    if target and Path(target) != root:
+        raise ValueError("target must match harness and scope")
+    anchor = Path(store.normalize_cwd(cwd)) if scope == "project" else user_home()
+    if root.resolve() != anchor.resolve() / root.relative_to(anchor):
+        raise ValueError("target root cannot redirect through a symlink")
+    return root
+
+
 def preview(action, skill_id_value=None, path=None, cwd=None, project=None, harness=None,
+            scope=None, target=None):
+    action = (action or "").strip().lower()
+    report = build_preview(action, skill_id_value, path, cwd, project, harness, scope, target)
+    if action in ("enable", "disable"):
+        return report
+    source = report.get("sourcePath")
+    original = report["skill"].get("originalPath") if report.get("skill") else None
+    if action in ("update", "remove"):
+        report["originalPath"] = original
+        if not report["skill"]["sharedCopy"]:
+            report.update(allowed=False, summary="Choose a shared copy instead of its original.")
+        elif not original or not (Path(original) / "SKILL.md").is_file():
+            report.update(allowed=False, summary="Original skill is unavailable.")
+        elif report["allowed"] is False:
+            report["summary"] = "Only an unmodified shared copy can be changed."
+        elif action == "update":
+            require_skill_path(original, cwd)
+            fields = parse_frontmatter(read_text(Path(original) / "SKILL.md") or "")
+            report["sourceVersion"] = fields.get("version")
+            dest = Path(report["targetPath"])
+            report["conflicts"] = same_name_conflicts(fields.get("name") or Path(original).name,
+                                                      dest.parent, ignore=dest)
+    else:
+        if not report["targets"]:
+            report.update(allowed=False, summary="Choose a different destination.")
+        for item in report["targets"]:
+            if item["exists"] and not any(c["path"] == item["path"] for c in report["conflicts"]):
+                report["conflicts"].append(dict(path=item["path"], reason="Target already exists."))
+    if report["conflicts"]:
+        report["allowed"] = False
+    digest = dir_hash(source) if source else None
+    if digest:
+        report["sourceHash"] = digest
+        if action == "update" and report["allowed"] and digest == dir_hash(report["targetPath"]):
+            report.update(allowed=False, summary="This shared copy is up to date.")
+    if source and not digest:
+        report.update(allowed=False, summary="Source contains links or unreadable files.")
+    report.setdefault("allowed", True)
+    fingerprint = [report, cwd, project, harness, scope]
+    report["previewId"] = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+    return report
+
+
+def build_preview(action, skill_id_value=None, path=None, cwd=None, project=None, harness=None,
             scope=None, target=None):
     action = (action or "").strip().lower()
     if action not in ACTIONS:
         raise ValueError("unknown skill action")
     skill = find_skill(skill_id_value, path, cwd, project)
+    if skill_id_value and (not skill or skill["id"] != skill_id_value or
+                           (path and skill_dir(path) != Path(skill["sourcePath"]))):
+        raise ValueError("selected skill and path do not match")
     if action != "install" and not skill:
         raise ValueError("skill not found")
     if action == "install":
@@ -625,12 +684,10 @@ def preview(action, skill_id_value=None, path=None, cwd=None, project=None, harn
         dest_harness = harness or next((item["id"] for item in present_harnesses()
                                         if item["id"] != "agents"), None) or "agents"
         dest_scope = scope or ("project" if cwd and not harness else "user")
-        dest_root = Path(target) if target else install_root(dest_harness, cwd, dest_scope)
-        if target:
-            require_skill_path(dest_root, cwd)
+        dest_root = checked_root(dest_harness, cwd, dest_scope, target)
         dest = dest_root / directory.name
         conflicts = same_name_conflicts(name, dest_root)
-        exists = dest.exists()
+        exists = os.path.lexists(dest)
         return dict(ok=True, action=action, skill=skill, name=name,
                     sourcePath=str(directory), targetPath=str(dest),
                     targets=[dict(path=str(dest), harness=dest_harness, scope=dest_scope,
@@ -680,20 +737,22 @@ def preview(action, skill_id_value=None, path=None, cwd=None, project=None, harn
     conflicts = []
     folder = Path(source_path).name
     for dest_harness in dest_harnesses:
-        dest_root = install_root(dest_harness, cwd, scope or "user")
+        dest_root = checked_root(dest_harness, cwd, scope or "user", target)
         dest = dest_root / folder
+        if any(item["path"] == str(dest) for item in targets):
+            continue
         if os.path.realpath(dest) == os.path.realpath(source_path):
             continue
         named = same_name_conflicts(skill["name"], dest_root, ignore=str(dest) if dest.exists() else None)
-        exists = dest.exists()
+        exists = os.path.lexists(dest)
         modified = False
         existing_copy = copy_record_for(dest) if exists else None
         if existing_copy:
             modified = user_modified(existing_copy)
         elif exists:
             modified = True
-        conflict = bool(named) or (exists and modified is True)
-        targets.append(dict(path=str(dest), harness=dest_harness, exists=exists,
+        conflict = bool(named) or exists
+        targets.append(dict(path=str(dest), harness=dest_harness, scope=scope or "user", exists=exists,
                             conflict=conflict, userModified=modified,
                             keepUserModifications=True))
         conflicts.extend(named)
@@ -711,7 +770,11 @@ def copy_skill(source, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
         raise ValueError("target already exists")
-    shutil.copytree(source, dest, symlinks=False, ignore=shutil.ignore_patterns(".git"))
+    if not dir_hash(source):
+        raise ValueError("cannot copy links or unreadable files")
+    shutil.copytree(source, dest, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    if not dir_hash(dest):
+        raise ValueError("invalid skill copy")
     return dest
 
 
@@ -730,32 +793,45 @@ def remember_copy(name, original, copy_path, harness):
 
 
 def apply(action, confirm=False, skill_id_value=None, path=None, cwd=None, project=None,
-          harness=None, scope=None, target=None):
+          harness=None, scope=None, target=None, preview_id=None):
+    with LOCK:
+        try:
+            return apply_locked(action, confirm, skill_id_value, path, cwd, project, harness,
+                                scope, target, preview_id)
+        except OSError as error:
+            raise ValueError("Cannot apply skill change: " + str(error)) from error
+
+
+def apply_locked(action, confirm, skill_id_value, path, cwd, project, harness, scope, target, preview_id):
     if confirm is not True:
         raise ValueError("skill apply requires confirm")
     report = preview(action, skill_id_value, path, cwd, project, harness, scope, target)
     action = report["action"]
-    if action == "install":
-        dest = Path(report["targets"][0]["path"])
-        if dest.exists() or report["conflicts"]:
-            raise ValueError("install blocked by same-name conflict")
-        copy_skill(report["sourcePath"], dest)
-        remember_copy(report["name"], report["sourcePath"], dest, report["targets"][0]["harness"])
-        report.update(written=True, keptOriginals=True)
-        return report
-    if action == "sync":
+    if preview_id is not None and preview_id != report.get("previewId"):
+        raise ValueError("Skill or destination changed. Preview again.")
+    if report.get("allowed") is False and not (action == "remove" and not report["skill"]["sharedCopy"]):
+        if action == "remove" and user_modified(copy_record_for(report["targetPath"])) is not False:
+            raise ValueError("shared skill has local changes")
+        raise ValueError(report.get("summary") or "Skill destination conflicts with an existing skill.")
+    if action in ("install", "sync"):
         written = []
-        kept = []
         for item in report["targets"]:
             dest = Path(item["path"])
-            if item.get("conflict") or dest.exists():
-                kept.append(str(dest))
-                continue
-            copy_skill(report["sourcePath"], dest)
-            remember_copy(report["name"], report["sourcePath"], dest, item["harness"])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".skein-") as staging:
+                replacement = copy_skill(report["sourcePath"], Path(staging) / "copy")
+                if dir_hash(report["sourcePath"]) != report["sourceHash"]:
+                    raise ValueError("Source changed. Preview again.")
+                if os.path.lexists(dest) or same_name_conflicts(report["name"], dest.parent):
+                    raise ValueError("Destination changed. Preview again.")
+                replacement.rename(dest)
+                try:
+                    remember_copy(report["name"], report["sourcePath"], dest, item["harness"])
+                except Exception:
+                    dest.rename(replacement)
+                    raise
             written.append(str(dest))
-        report.update(written=bool(written), copied=written, keptUserModifications=kept,
-                      keptOriginals=True)
+        report.update(written=bool(written), copied=written, keptOriginals=True)
         return report
     if action == "update":
         copy = copy_record_for(report["skill"]["sourcePath"])
@@ -768,10 +844,10 @@ def apply(action, confirm=False, skill_id_value=None, path=None, cwd=None, proje
         dest = Path(copy["copyPath"])
         if not (original / "SKILL.md").is_file():
             raise ValueError("original skill is missing")
-        with tempfile.TemporaryDirectory(dir=dest.parent) as staging:
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".skein-") as staging:
             replacement = copy_skill(original, Path(staging) / "new")
-            if user_modified(copy) is not False:
-                raise ValueError("shared skill changed during update")
+            if user_modified(copy) is not False or dir_hash(original) != report["sourceHash"]:
+                raise ValueError("Skill changed during update. Preview again.")
             previous = Path(staging) / "previous"
             dest.rename(previous)
             try:
@@ -800,12 +876,19 @@ def apply(action, confirm=False, skill_id_value=None, path=None, cwd=None, proje
         if dest.exists():
             if user_modified(copy) is not False:
                 raise ValueError("shared skill has local changes")
-            shutil.rmtree(dest)
-        with LOCK:
-            state = load_copies()
-            state["copies"] = [item for item in state["copies"]
-                               if os.path.realpath(str(item.get("copyPath") or "")) != os.path.realpath(dest)]
-            dump_copies(state)
+            with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".skein-") as staging:
+                previous = Path(staging) / "previous"
+                dest.rename(previous)
+                try:
+                    if dir_hash(previous) != copy.get("copiedHash"):
+                        raise ValueError("shared skill changed during removal")
+                    state = load_copies()
+                    state["copies"] = [item for item in state["copies"]
+                                       if item.get("copyPath") != str(dest)]
+                    dump_copies(state)
+                except Exception:
+                    previous.rename(dest)
+                    raise
         still_there = Path(original).exists() if original else True
         report.update(written=True, removed=True, keptOriginals=still_there,
                       originalPath=original, keptOriginal=still_there)

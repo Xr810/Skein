@@ -34,6 +34,7 @@ export type CompanionSkillItem = {
   readonly enabled: boolean | null;
   readonly path: string | null;
   readonly harness: string | null;
+  readonly originalPath?: string;
 };
 
 export type CompanionSkillConflict = {
@@ -49,6 +50,9 @@ export type CompanionSkillPreview = {
   readonly conflicts: readonly CompanionSkillConflict[];
   readonly summary: string | null;
   readonly allowed: boolean | null;
+  readonly previewId: string | null;
+  readonly originalPath: string | null;
+  readonly sourceVersion: string | null;
 };
 
 export type CompanionSkillScope = {
@@ -58,6 +62,9 @@ export type CompanionSkillScope = {
 
 export type CompanionSkillPreviewInput = CompanionSkillScope & {
   readonly action: CompanionSkillAction;
+  readonly harness?: string;
+  readonly scope?: "user" | "project";
+  readonly previewId?: string;
   readonly id?: string;
   readonly path?: string;
 };
@@ -161,6 +168,7 @@ export function parseCompanionSkillItem(value: unknown): CompanionSkillItem | nu
     enabled: parseCompanionSkillEnabled(value.enabled),
     path: trimToNull(value.path) ?? trimToNull(value.file),
     harness: trimToNull(value.harness),
+    ...(typeof value.originalPath === "string" ? { originalPath: value.originalPath } : {}),
   };
 }
 
@@ -229,7 +237,13 @@ export function parseCompanionSkillPreview(value: unknown): CompanionSkillPrevie
       return conflict ? [conflict] : [];
     }),
     summary: trimToNull(value.summary) ?? trimToNull(value.message) ?? trimToNull(value.preview),
-    allowed: readBoolean(value.allowed) ?? readBoolean(value.ok) ?? null,
+    previewId: trimToNull(value.previewId),
+    originalPath: trimToNull(value.originalPath),
+    sourceVersion: trimToNull(value.sourceVersion),
+    allowed:
+      conflictRows.length || (isCompanionRecord(firstTarget) && firstTarget.conflict === true)
+        ? false
+        : (readBoolean(value.allowed) ?? readBoolean(value.ok) ?? null),
   };
 }
 
@@ -243,8 +257,11 @@ export function companionSkillListPath(scope: CompanionSkillScope): string {
   return encoded ? `/v1/skills?${encoded}` : "/v1/skills";
 }
 
-function companionSkillItemPath(id: string): string {
-  return `/v1/skills/item?id=${encodeURIComponent(id)}`;
+function companionSkillItemPath(id: string, scope: CompanionSkillScope): string {
+  const params = new URLSearchParams({ id });
+  if (scope.cwd?.trim()) params.set("cwd", scope.cwd.trim());
+  if (scope.project?.trim()) params.set("project", scope.project.trim());
+  return `/v1/skills/item?${params.toString()}`;
 }
 
 type CompanionHttpResult =
@@ -352,6 +369,11 @@ function skillRequestBody(input: CompanionSkillPreviewInput): Record<string, str
   const path = input.path?.trim();
   const cwd = input.cwd?.trim();
   const project = input.project?.trim();
+  if (input.action === "install" || input.action === "sync") {
+    if (input.harness) body.harness = input.harness;
+    if (input.scope) body.scope = input.scope;
+  }
+  if (input.previewId) body.previewId = input.previewId;
   if (id) body.id = id;
   if (path) body.path = path;
   if (cwd) body.cwd = cwd;
@@ -361,7 +383,14 @@ function skillRequestBody(input: CompanionSkillPreviewInput): Record<string, str
 
 function skillActionReady(input: CompanionSkillPreviewInput): boolean {
   if (parseCompanionSkillAction(input.action) === null) return false;
-  if (input.action === "install") return Boolean(input.path?.trim() || input.id?.trim());
+  if (input.action === "install" || input.action === "sync") {
+    return Boolean(
+      input.harness &&
+      input.scope &&
+      (input.scope !== "project" || input.cwd?.trim()) &&
+      (input.path?.trim() || input.id?.trim()),
+    );
+  }
   return Boolean(input.id?.trim());
 }
 
@@ -380,11 +409,12 @@ export async function fetchCompanionSkillItem(
   id: string,
   fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
+  scope: CompanionSkillScope = {},
 ): Promise<CompanionExtrasView<CompanionSkillItem>> {
   const trimmed = id.trim();
   if (!trimmed) return { state: "error" };
   return extrasFromRead(
-    await getCompanionRead(fetchImpl, companionSkillItemPath(trimmed), timeoutMs),
+    await getCompanionRead(fetchImpl, companionSkillItemPath(trimmed, scope), timeoutMs),
     parseCompanionSkillItemPayload,
   );
 }
@@ -433,7 +463,12 @@ export async function applyCompanionSkill(
     timeoutMs,
     session.token,
   );
-  if (!posted.ok || (isCompanionRecord(posted.body) && posted.body.ok === false)) {
+  if (
+    !posted.ok ||
+    !isCompanionRecord(posted.body) ||
+    posted.body.ok !== true ||
+    posted.body.written !== true
+  ) {
     return writeFailure(posted);
   }
   return { ok: true };

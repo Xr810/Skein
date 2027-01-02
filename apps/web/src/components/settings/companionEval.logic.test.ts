@@ -7,6 +7,8 @@ import {
   correctCompanionFeedback,
   fetchCompanionBenchmarks,
   fetchCompanionFeedback,
+  fetchFeedbackCollection,
+  saveFeedbackCollection,
   fetchCompanionRecommendations,
   importCompanionBenchmarks,
   parseCompanionBenchmarkItem,
@@ -249,6 +251,58 @@ describe("companion eval reads", () => {
 });
 
 describe("companion eval writes", () => {
+  it("keeps execution and acceptance independent", () => {
+    expect(
+      parseCompanionFeedbackItem({ id: "a", completed: true, success: "unknown" }),
+    ).toMatchObject({ completion: true, accepted: null });
+    expect(parseCompanionFeedbackItem({ id: "a", completed: true, success: false })).toMatchObject({
+      completion: true,
+      accepted: false,
+    });
+  });
+
+  it("requires a confirmed project and reads the protected grant back after enabling and disabling", async () => {
+    let policy: Record<string, unknown> = { enabled: false };
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/session")) return jsonResponse({ token: "session-token" });
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer session-token");
+      if (url.endsWith("/v1/manage/write-check")) return jsonResponse({ ok: true, write: true });
+      expect(url.endsWith("/v1/manage/feedback/collection")).toBe(true);
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        expect(body).toEqual(
+          policy.enabled
+            ? { enabled: false, confirm: true }
+            : { enabled: true, confirm: true, projectId: "local" },
+        );
+        policy = body.enabled
+          ? { enabled: true, projectId: "local", since: "2027-01-01T10:00:00Z" }
+          : { enabled: false };
+      }
+      return jsonResponse({ ok: true, ...policy });
+    });
+    await expect(
+      saveFeedbackCollection({ enabled: true, projectId: "", confirmed: true }, fetchImpl),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      saveFeedbackCollection({ enabled: true, projectId: "local", confirmed: false }, fetchImpl),
+    ).resolves.toMatchObject({ ok: false });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await fetchFeedbackCollection(fetchImpl)).toEqual({ enabled: false });
+    expect(
+      await saveFeedbackCollection(
+        { enabled: true, projectId: "local", confirmed: true },
+        fetchImpl,
+      ),
+    ).toEqual({ ok: true });
+    expect(await fetchFeedbackCollection(fetchImpl)).toMatchObject({
+      enabled: true,
+      projectId: "local",
+    });
+    expect(await saveFeedbackCollection({ enabled: false }, fetchImpl)).toEqual({ ok: true });
+    expect(await fetchFeedbackCollection(fetchImpl)).toEqual({ enabled: false });
+    expect(await fetchFeedbackCollection(async () => jsonResponse({}, 403))).toBeNull();
+  });
   it("does not import or correct without confirmation or a successful write check", async () => {
     const refused = vi.fn(async (input: string) => {
       if (input.endsWith("/v1/session")) return jsonResponse({ token: "session-token" });
@@ -266,6 +320,11 @@ describe("companion eval writes", () => {
       ),
     ).resolves.toEqual({ ok: false, code: "unconfirmed" });
     expect(refused).not.toHaveBeenCalled();
+
+    await expect(
+      saveFeedbackCollection({ enabled: true, projectId: "local", confirmed: true }, refused),
+    ).resolves.toMatchObject({ ok: false, code: "forbidden" });
+    expect(refused.mock.calls.some(([url]) => url.endsWith("/feedback/collection"))).toBe(false);
 
     await expect(
       importCompanionBenchmarks({ confirmed: true }, { fetchImpl: refused }),
@@ -328,7 +387,7 @@ describe("companion eval writes", () => {
         id: "fb-1",
         completion: true,
         completed: true,
-        success: true,
+        success: false,
         rework: false,
         usage: "12",
         comment: "corrected",
@@ -346,6 +405,7 @@ describe("companion eval writes", () => {
           id: "fb-1",
           confirmed: true,
           completion: true,
+          accepted: false,
           rework: false,
           usage: "12",
           comment: "corrected",

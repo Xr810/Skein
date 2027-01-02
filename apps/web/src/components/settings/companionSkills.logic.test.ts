@@ -87,7 +87,7 @@ describe("companion skills reads", () => {
       expect(init?.method).toBe("GET");
       expect(new Headers(init?.headers).get("Authorization")).toBeNull();
       if (input.includes("/v1/skills/item")) {
-        expect(input).toContain("id=skill-1");
+        expect(input).toContain("id=skill-1&cwd=%2Ftmp%2Fskein&project=skein");
         return jsonResponse({
           ok: true,
           item: { id: "skill-1", name: "review", source: "codex", enabled: false },
@@ -107,7 +107,12 @@ describe("companion skills reads", () => {
       state: "ready",
       data: [{ id: "skill-1", source: "codex", version: null, enabled: null }],
     });
-    await expect(fetchCompanionSkillItem("skill-1", fetchImpl)).resolves.toMatchObject({
+    await expect(
+      fetchCompanionSkillItem("skill-1", fetchImpl, undefined, {
+        cwd: "/tmp/skein",
+        project: "skein",
+      }),
+    ).resolves.toMatchObject({
       state: "ready",
       data: { id: "skill-1", source: "codex", enabled: false },
     });
@@ -156,6 +161,8 @@ describe("companion skills reads", () => {
       expect(new Headers(init?.headers).get("Authorization")).toBeNull();
       expect(JSON.parse(String(init?.body))).toEqual({
         action: "install",
+        harness: "agents",
+        scope: "project",
         path: "/tmp/review",
         cwd: "/tmp/skein",
         project: "skein",
@@ -170,13 +177,21 @@ describe("companion skills reads", () => {
 
     await expect(
       previewCompanionSkill(
-        { action: "install", path: "/tmp/review", cwd: "/tmp/skein", project: "skein" },
+        {
+          action: "install",
+          harness: "agents",
+          scope: "project",
+          path: "/tmp/review",
+          cwd: "/tmp/skein",
+          project: "skein",
+        },
         fetchImpl,
       ),
     ).resolves.toMatchObject({
       state: "ready",
       data: {
         targetPath: "/tmp/skein/.agents/skills/review",
+        allowed: false,
         conflicts: [{ summary: "review already exists" }],
       },
     });
@@ -184,6 +199,23 @@ describe("companion skills reads", () => {
 });
 
 describe("companion skills writes", () => {
+  it("refuses ambiguous sync destinations and reports a skipped change", async () => {
+    const fetchImpl = vi.fn(async (input: string) => {
+      if (input.endsWith("/v1/session")) return jsonResponse({ token: "token" });
+      if (input.endsWith("/v1/manage/write-check")) return jsonResponse({ ok: true, write: true });
+      return jsonResponse({ ok: true, written: false });
+    });
+    await expect(previewCompanionSkill({ action: "sync", id: "copy" }, fetchImpl)).resolves.toEqual(
+      { state: "error" },
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(
+      applyCompanionSkill(
+        { action: "update", id: "copy", confirmed: true, previewId: "one" },
+        { fetchImpl },
+      ),
+    ).resolves.toMatchObject({ ok: false, code: "write" });
+  });
   it("does not apply a skill change without confirmation or a successful write check", async () => {
     const refused = vi.fn(async (input: string) => {
       if (input.endsWith("/v1/session")) return jsonResponse({ token: "session-token" });
@@ -245,18 +277,24 @@ describe("companion skills writes", () => {
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer session-token");
       expect(JSON.parse(String(init?.body))).toEqual({
         action: "sync",
+        harness: "claude",
+        scope: "project",
+        previewId: "preview-one",
         id: "skill-1",
         cwd: "/tmp/skein",
         project: "skein",
         confirm: true,
       });
-      return jsonResponse({ ok: true });
+      return jsonResponse({ ok: true, written: true });
     });
 
     await expect(
       applyCompanionSkill(
         {
           action: "sync",
+          harness: "claude",
+          scope: "project",
+          previewId: "preview-one",
           id: "skill-1",
           cwd: "/tmp/skein",
           project: "skein",

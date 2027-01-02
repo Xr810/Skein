@@ -2,6 +2,9 @@
 import hashlib
 import json
 import os
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 import threading
 import uuid
@@ -15,6 +18,8 @@ BENCHMARK_FILES = ("benchmarks.json", "local-benchmarks.json", "evals-import.jso
 FEEDBACK_FILES = ("feedback.json", "local-feedback.json")
 LOCK = threading.Lock()
 UNKNOWN = "unknown"
+COLLECTION = "feedback-collection.json"
+TASK_TYPES = ("code", "ui", "review", "research", "test", "plan", "other", UNKNOWN)
 
 
 def store_path():
@@ -79,13 +84,24 @@ def empty_state():
     return dict(benchmarks=[], feedback=[], recommendations=[])
 
 
-def load_state():
+def load_state(*, strict=False):
     try:
         data = json.loads(store_path().read_text())
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return empty_state()
+    except (OSError, ValueError):
+        if strict:
+            raise
+        return empty_state()
+    if strict and (not isinstance(data, dict) or any(
+            not isinstance(data.get(key), list) or not all(isinstance(row, dict) for row in data[key])
+            for key in empty_state())):
+        raise ValueError("invalid evaluation store")
     if not isinstance(data, dict):
         return empty_state()
+    for row in data.get("feedback") or []:
+        if isinstance(row, dict) and row.get("collected") and not row.get("corrected"):
+            row["success"] = UNKNOWN
     return dict(
         benchmarks=[item for item in data.get("benchmarks") or [] if isinstance(item, dict)],
         feedback=[item for item in data.get("feedback") or [] if isinstance(item, dict)],
@@ -475,6 +491,146 @@ def list_feedback(task=None):
                 byTask=by_task, count=len(filtered))
 
 
+def collection_policy():
+    try:
+        policy = json.loads((store.HOME / COLLECTION).read_text())
+    except FileNotFoundError:
+        return dict(enabled=False)
+    if (not isinstance(policy, dict) or policy.get("enabled") is not True
+            or not isinstance(policy.get("projectId"), str) or not policy["projectId"].strip()
+            or policy.get("defaultTaskType") not in TASK_TYPES
+            or recommend.parse_date(policy.get("since")) is None):
+        raise ValueError("invalid feedback authorization")
+    return policy
+
+
+def configure_collection(body):
+    if (not isinstance(body, dict) or body.get("confirm") is not True
+            or not isinstance(body.get("enabled"), bool)
+            or set(body) - {"confirm", "enabled", "projectId", "defaultTaskType"}):
+        raise ValueError("confirm feedback collection explicitly")
+    with LOCK:
+        path = store.HOME / COLLECTION
+        if not body["enabled"]:
+            path.unlink(missing_ok=True)
+            return dict(enabled=False)
+        project = body.get("projectId")
+        category = body.get("defaultTaskType", UNKNOWN)
+        if not isinstance(project, str) or not project.strip() or category not in TASK_TYPES:
+            raise ValueError("a local project id and valid default task type are required")
+        previous = collection_policy()
+        if previous.get("projectId") == project and previous.get("defaultTaskType") == category:
+            return previous
+        policy = dict(enabled=True, projectId=project, defaultTaskType=category,
+                      since=datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
+        store.HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
+        store.save(path, json.dumps(policy).encode())
+        return policy
+
+
+# Initial workers share the child's creation timestamp. A later assignment on
+# that same thread carries its own delegatedTaskId. Never inspect prompt/result.
+_LOCAL_RUNS = """
+SELECT s.subagent_id, r.run_id, r.provider_instance_id, r.status,
+       json_extract(r.payload_json, '$.startedAt'), r.completed_at,
+       (SELECT json_extract(t.payload_json, '$.model')
+          FROM orchestration_v2_projection_provider_turns t
+         WHERE t.run_attempt_id = json_extract(r.payload_json, '$.activeAttemptId')
+           AND t.thread_id = r.thread_id ORDER BY t.ordinal DESC LIMIT 1),
+       (SELECT CASE WHEN min(
+                  json_extract(t.payload_json, '$.turnTokenUsage.usageStatus') IS 'complete'
+                  AND json_extract(t.payload_json, '$.turnTokenUsage.usageScope') IS 'main_agent'
+                  AND NOT coalesce(json_extract(t.payload_json, '$.turnTokenUsage.localCommand'), 0)
+                  AND json_type(t.payload_json, '$.turnTokenUsage.inputTokens') IS 'integer'
+                  AND json_type(t.payload_json, '$.turnTokenUsage.outputTokens') IS 'integer')
+               THEN sum(json_extract(t.payload_json, '$.turnTokenUsage.inputTokens') +
+                        json_extract(t.payload_json, '$.turnTokenUsage.outputTokens')) END
+          FROM orchestration_v2_projection_provider_turns t
+         WHERE t.run_attempt_id = json_extract(r.payload_json, '$.activeAttemptId')
+           AND t.thread_id = r.thread_id)
+  FROM orchestration_v2_projection_subagents s
+  JOIN orchestration_v2_projection_threads p ON p.thread_id = s.thread_id
+  JOIN orchestration_v2_projection_threads c ON c.thread_id = s.child_thread_id
+  JOIN orchestration_v2_projection_runs r ON r.thread_id = c.thread_id
+ WHERE p.project_id = :projectId AND c.project_id = :projectId
+   AND p.deleted_at IS NULL AND c.deleted_at IS NULL
+   AND s.origin = 'app_owned' AND s.status = r.status
+   AND r.status IN ('completed', 'failed') AND r.completed_at IS NOT NULL
+   AND julianday(r.requested_at) > julianday(:since)
+   AND (json_extract(r.payload_json, '$.delegatedTaskId') = s.subagent_id
+        OR (r.ordinal = 1 AND s.started_at = c.created_at
+            AND json_extract(r.payload_json, '$.delegatedTaskId') IS NULL))
+ ORDER BY r.completed_at DESC LIMIT :limit
+"""
+
+
+def collect_feedback():
+    with LOCK:
+        policy = collection_policy()
+        if not policy["enabled"]:
+            return 0
+        db = Path.home() / ".t3" / "userdata" / "statev2.sqlite"
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.25)) as conn:
+            conn.execute("PRAGMA query_only=ON")
+            rows = conn.execute(_LOCAL_RUNS, dict(policy, limit=MAX_RECORDS)).fetchall()
+        if not rows:
+            return 0
+        state = load_state(strict=True)
+        existing = {row.get("childRunId"): row for row in state["feedback"]}
+        decisions = {row.get("childRunId"): row for row in state["recommendations"]}
+        changed = 0
+        stamp = now()
+        for task, run, instance, status, start, end, model, tokens in rows:
+            prior = decisions.get(run, {})
+            category = task_type(prior)
+            if category == UNKNOWN:
+                category = policy["defaultTaskType"]
+            previous = existing.get(run)
+            if previous:
+                if not previous.get("collected") or previous.get("corrected"):
+                    continue
+                updates = {}
+                if category != UNKNOWN and (task_type(previous) == UNKNOWN or
+                                             (task_type(prior) != UNKNOWN and category != task_type(previous))):
+                    updates.update(category=category, taskType=category)
+                if previous["model"] == UNKNOWN and text_field(model) != UNKNOWN:
+                    updates.update(model=model, key=model)
+                if previous["usage"] == UNKNOWN and tokens is not None:
+                    updates["usage"] = tokens
+                if updates:
+                    previous.update(**updates, updatedAt=stamp)
+                    changed += 1
+                continue
+            if len(state["feedback"]) >= MAX_RECORDS:
+                break
+            begin, finish = recommend.parse_date(start), recommend.parse_date(end)
+            duration = None
+            if begin is not None and finish is not None and finish >= begin:
+                duration = (finish - begin) / 1000
+            completed = status == "completed"
+            record = normalize_feedback(dict(taskId=task, childRunId=run, providerInstanceId=instance,
+                                             executedModel=model, taskType=category, completed=completed,
+                                             usage=tokens, duration=duration), "local-run")
+            record.update(id=uuid.uuid4().hex, createdAt=stamp, updatedAt=stamp,
+                          corrected=False, collected=True)
+            existing[run] = record
+            state["feedback"].append(record)
+            changed += 1
+        if changed:
+            dump_state(state)
+        return changed
+
+
+def feedback_loop(stop):
+    while not stop.is_set():
+        try:
+            collect_feedback()
+        except (OSError, ValueError, sqlite3.Error):
+            # An offline host or incompatible projection must not stop Companion.
+            pass
+        stop.wait(60)
+
+
 def record_feedback(confirm, payload):
     if confirm is not True:
         raise ValueError("feedback record requires confirm")
@@ -485,7 +641,7 @@ def record_feedback(confirm, payload):
     written = []
     with LOCK:
         state = load_state()
-        seen = {feedback_fingerprint(item) for item in state["feedback"]}
+        seen = {feedback_fingerprint(item): item for item in state["feedback"]}
         runs = {row["childRunId"]: row for row in state["recommendations"]
                 if row.get("childRunId") not in (None, UNKNOWN)}
         for item in items:
@@ -508,14 +664,24 @@ def record_feedback(confirm, payload):
                 continue
             key = feedback_fingerprint(record)
             if key in seen:
+                # A confirmed assessment can arrive after the execution metadata.
+                previous = seen[key]
+                if previous.get("collected") and not previous.get("corrected"):
+                    updates = {field: record[field] for field in
+                               ("success", "rework", "feedback", "costUsd", "taskType", "category")
+                               if record[field] != UNKNOWN and previous.get(field) != record[field]}
+                    if updates:
+                        previous.update(**updates, corrected=True, updatedAt=stamp)
+                        written.append(public_feedback(previous))
                 continue
             if len(state["feedback"]) >= MAX_RECORDS:
                 break
             record.update(id=uuid.uuid4().hex, createdAt=stamp, updatedAt=stamp, corrected=False)
             state["feedback"].append(record)
-            seen.add(key)
+            seen[key] = record
             written.append(public_feedback(record))
-        dump_state(state)
+        if written:
+            dump_state(state)
     return dict(ok=True, records=written, written=bool(written))
 
 
@@ -572,7 +738,7 @@ def correct_feedback(confirm, record_id, fields):
             updates["model"] = updates["key"]
         if "model" in updates and "key" not in updates:
             updates["key"] = updates["model"]
-        if "success" in updates and "completed" not in updates:
+        if "success" in updates and "completed" not in updates and not record.get("collected"):
             updates["completed"] = updates["success"]
         if "time" in updates and "duration" not in updates:
             updates["duration"] = updates["time"]

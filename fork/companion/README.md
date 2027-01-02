@@ -84,6 +84,22 @@ values are `unknown`. Disable and enable are preview-only in Companion. The desk
 these changes through the official T3 settings command for the selected project or environment. Writes preview target paths and
 same-name conflicts first, keep user modifications, and removing a shared
 copy does not delete the original.
+
+For install and sync, select a destination harness and a user or project scope.
+Pass the returned `previewId` with the same action, source, destination and
+scope when confirming. The desktop does this automatically. If the source or
+destination changes, preview again. Older clients without a preview ID still
+check conflicts at apply time but cannot detect a changed preview.
+
+Local Worker feedback collection is off by default. In Settings → Companion →
+Feedback, authorize one local project at a time. Only runs requested after
+authorization can be collected. Turning collection off stops future reads and
+keeps previous feedback. The collector checks the local T3 projection read-only
+once a minute. It stores identifiers and execution metrics without copying
+prompts or responses. Execution completion does not establish acceptance.
+Unknown task types, rework and missing usage need separate evidence.
+The project MCP does not need write permission for this.
+
 P29 aliases: `GET /v1/benchmarks`, `GET /v1/feedback?task=`,
 `GET /v1/recommendations?taskType=`, `POST /v1/benchmarks/import-preview`,
 `POST /v1/benchmarks/import`, and `POST /v1/feedback/correct`.

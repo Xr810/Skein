@@ -35,6 +35,7 @@ export type CompanionBenchmarkPreview = {
 };
 
 export type CompanionFeedbackItem = {
+  readonly accepted: boolean | null;
   readonly id: string;
   readonly task: string | null;
   readonly taskType: string | null;
@@ -80,6 +81,7 @@ export type CompanionEvalWriteResult =
     };
 
 export type CompanionFeedbackCorrection = {
+  readonly accepted?: boolean | null;
   readonly id: string;
   readonly confirmed: boolean;
   readonly completion?: boolean | null;
@@ -314,11 +316,12 @@ export function parseCompanionFeedbackItem(
   return {
     id,
     task: firstString(value, ["task", "taskId"]),
+    accepted: typeof value.success === "boolean" ? value.success : null,
     taskType: firstString(value, ["taskType", "category", "type"]),
     model: firstString(value, ["model", "modelId"]),
     version: firstString(value, ["version"]),
     date: firstString(value, ["date", "recordedAt", "createdAt", "updatedAt"]),
-    completion: parseCompanionEvalBoolean(value.completion ?? value.success ?? value.completed),
+    completion: parseCompanionEvalBoolean(value.completed ?? value.completion ?? value.success),
     rework: parseRework(value.rework ?? value.reworked),
     usage: parseUsage(value.usage ?? value.tokens ?? value.costUsd ?? value.cost),
     comment: firstString(value, ["comment", "feedback", "note", "text", "userFeedback"]),
@@ -550,7 +553,10 @@ function correctionBody(input: CompanionFeedbackCorrection): Record<string, unkn
   if (input.completion !== undefined) {
     body.completion = input.completion;
     body.completed = input.completion;
-    body.success = input.completion;
+    changed = true;
+  }
+  if (input.accepted !== undefined) {
+    body.success = input.accepted;
     changed = true;
   }
   if (input.rework !== undefined) {
@@ -593,6 +599,48 @@ async function writeAfterCheck(
     return writeFailure(posted);
   }
   return { ok: true };
+}
+
+const collectionPath = "/v1/manage/feedback/collection";
+export type FeedbackCollection =
+  | { enabled: false }
+  | { enabled: true; projectId: string; since: string };
+
+export async function fetchFeedbackCollection(
+  fetchImpl: CompanionFetch = companionFetch,
+  timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
+): Promise<FeedbackCollection | null> {
+  const session = await requestCompanionSession(fetchImpl, timeoutMs);
+  if (!session.ok) return null;
+  const { ok, body } = await companionRequest(
+    fetchImpl,
+    collectionPath,
+    {
+      method: "GET",
+      headers: { Authorization: `Bearer ${session.token}` },
+    },
+    timeoutMs,
+  );
+  if (!ok || !isCompanionRecord(body) || body.ok !== true) return null;
+  if (body.enabled === false) return { enabled: false };
+  const projectId = readCompanionOptionalString(body.projectId);
+  const since = readCompanionOptionalString(body.since);
+  return body.enabled === true && projectId?.trim() && since && Number.isFinite(Date.parse(since))
+    ? { enabled: true, projectId, since }
+    : null;
+}
+
+export async function saveFeedbackCollection(
+  input: { enabled: false } | { enabled: true; projectId: string; confirmed: boolean },
+  fetchImpl: CompanionFetch = companionFetch,
+  timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
+): Promise<CompanionEvalWriteResult> {
+  if (input.enabled && !input.confirmed) return { ok: false, code: "unconfirmed" };
+  if (input.enabled && !input.projectId.trim()) return { ok: false, code: "invalid" };
+  const body = input.enabled
+    ? { enabled: true, confirm: true, projectId: input.projectId }
+    : { enabled: false, confirm: true };
+  return writeAfterCheck(collectionPath, body, fetchImpl, timeoutMs);
 }
 
 export async function fetchCompanionBenchmarks(

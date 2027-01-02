@@ -51,6 +51,7 @@ READ_ROUTES = {
     ("POST", "/v1/skills/preview"),
     ("GET", "/v1/manage/benchmarks"),
     ("GET", "/v1/manage/feedback"),
+    ("GET", "/v1/manage/feedback/collection"),
     ("GET", "/v1/manage/recommendations"),
     ("POST", "/v1/manage/benchmarks/import-preview"),
     ("GET", "/v1/benchmarks"),
@@ -78,6 +79,7 @@ WRITE_ROUTES = {
     ("POST", "/v1/skills/apply"),
     ("POST", "/v1/manage/benchmarks/import"),
     ("POST", "/v1/manage/feedback"),
+    ("POST", "/v1/manage/feedback/collection"),
     ("POST", "/v1/manage/feedback/correct"),
     ("POST", "/v1/manage/recommendations"),
     ("POST", "/v1/benchmarks/import"),
@@ -458,7 +460,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = skills.apply(body.get("action"), body.get("confirm"), body.get("id"),
                                     body.get("path"), scope["cwd"] or body.get("cwd"),
                                     scope["project"] or body.get("project"),
-                                    body.get("harness"), body.get("scope"), body.get("target"))
+                                    body.get("harness"), body.get("scope"), body.get("target"),
+                                    preview_id=body.get("previewId"))
             except (ValueError, json.JSONDecodeError) as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
         elif route == ("GET", "/v1/manage/benchmarks"):
@@ -466,6 +469,15 @@ class Handler(BaseHTTPRequestHandler):
                 data = evals.list_benchmarks(first(query, "taskType") or first(query, "category"))
             except ValueError as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route[1] == "/v1/manage/feedback/collection":
+            if not self.authorized():
+                return self.reply(401, {"ok": False, "error": "management permission required"}, origin)
+            try:
+                policy = (evals.configure_collection(self.read_json())
+                          if self.command == "POST" else evals.collection_policy())
+                data = dict(ok=True, **policy)
+            except (ValueError, OSError):
+                return self.reply(400, {"ok": False, "error": "invalid feedback authorization"}, origin)
         elif route == ("GET", "/v1/manage/feedback"):
             try:
                 data = evals.list_feedback(first(query, "task") or first(query, "taskType"))
@@ -563,11 +575,13 @@ def serve():
     with server:
         save(HOME / "read-token", server.read_token.encode())
         save(HOME / "token", server.token.encode())
+        threading.Thread(target=evals.feedback_loop, args=(server.restart,), daemon=True).start()
         print("ready", flush=True)
         # EOF on the private pipe also stops us if the watcher crashes.
         while not server.restart.is_set():
             ready, _, _ = select.select([server, sys.stdin], [], [], 0.5)
             if sys.stdin in ready:
+                server.restart.set()
                 return 0
             if server in ready:
                 server.handle_request()
