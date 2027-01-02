@@ -14,6 +14,7 @@ import {
   FlaskConicalIcon,
   BotIcon,
   PlugIcon,
+  PuzzleIcon,
   createLucideIcon,
   CalendarClockIcon,
   FileDiffIcon,
@@ -122,6 +123,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/secrets": KeyRoundIcon,
   "/settings/maintenance": WrenchIcon,
   "/settings/labs": FlaskConicalIcon,
+  "/settings/companion": PuzzleIcon,
   "/settings/about": InfoIcon,
   "/settings/archived": ArchiveIcon,
 };

@@ -72,6 +72,7 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/connections",
   "/settings/access",
   "/settings/about",
+  "/settings/companion",
   "/settings/open-source-licenses",
 ]);
 

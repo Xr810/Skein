@@ -42,6 +42,7 @@ export type SettingsPath =
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
+  | "/settings/companion"
   | "/settings/about"
   | "/settings/archived";
 
@@ -125,6 +126,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
+  "/settings/companion": msg("Companion"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg({
@@ -182,7 +184,13 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("More"),
     headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: [
+      "/settings/maintenance",
+      "/settings/labs",
+      "/settings/companion",
+      "/settings/about",
+      "/settings/archived",
+    ],
   },
 ];
 
@@ -1818,6 +1826,38 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/archived",
     searchTerms: [msg("restore reopen deleted history projects")],
   },
+  {
+    id: "companion-status",
+    title: msg("Companion"),
+    to: "/settings/companion",
+    searchTerms: [
+      msg("skein companion status running stopped unavailable incompatible recovery launchagent"),
+    ],
+  },
+  {
+    id: "companion-retry",
+    title: msg("Retry Companion"),
+    to: "/settings/companion",
+    searchTerms: [msg("refresh companion status check again")],
+  },
+  {
+    id: "companion-restart",
+    title: msg("Restart Companion"),
+    to: "/settings/companion",
+    searchTerms: [msg("restart companion service recover")],
+  },
+  {
+    id: "companion-install-command",
+    title: msg("Copy install command"),
+    to: "/settings/companion",
+    searchTerms: [msg("python3 install.py skein companion install repair")],
+  },
+  {
+    id: "companion-status-command",
+    title: msg("Copy status command"),
+    to: "/settings/companion",
+    searchTerms: [msg("python3 install.py status skein companion")],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
@@ -1847,6 +1887,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
+  "/settings/companion": null,
   "/settings/about": null,
   "/settings/archived": "project-defaults",
 };

@@ -1,0 +1,261 @@
+export const COMPANION_BASE_URL = "http://127.0.0.1:18765";
+export const COMPANION_API_VERSION = 1;
+export const COMPANION_INSTALL_COMMAND = "python3 -B ~/Developer/Skein-Companion/install.py";
+export const COMPANION_STATUS_COMMAND = "python3 -B ~/Developer/Skein-Companion/install.py status";
+export const COMPANION_FETCH_TIMEOUT_MS = 3000;
+
+export type CompanionHealth = {
+  readonly ok?: boolean;
+  readonly name?: string;
+  readonly version?: string;
+  readonly api?: number;
+};
+
+export type CompanionStatusPayload = {
+  readonly ok?: boolean;
+  readonly api?: number;
+  readonly version?: string;
+  readonly companion?: unknown;
+  readonly t3App?: unknown;
+  readonly t3Service?: unknown;
+  readonly shouldRun?: unknown;
+  readonly frontend?: unknown;
+  readonly port?: unknown;
+  readonly lastError?: unknown;
+};
+
+export type CompanionProcessState = "running" | "stopped" | "unknown";
+
+export type CompanionView =
+  | { readonly state: "unavailable" }
+  | {
+      readonly state: "incompatible";
+      readonly health: CompanionHealth;
+      readonly status: CompanionStatusPayload | null;
+    }
+  | {
+      readonly state: "stopped";
+      readonly health: CompanionHealth;
+      readonly status: CompanionStatusPayload | null;
+    }
+  | {
+      readonly state: "running";
+      readonly health: CompanionHealth;
+      readonly status: CompanionStatusPayload | null;
+    };
+
+export type CompanionFlag =
+  | { readonly kind: "boolean"; readonly value: boolean }
+  | { readonly kind: "text"; readonly value: string };
+
+export type CompanionFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function readOptionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readOptionalBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+export function parseCompanionHealth(value: unknown): CompanionHealth | null {
+  if (!isRecord(value)) return null;
+  return {
+    ...(readOptionalBoolean(value.ok) !== undefined ? { ok: value.ok as boolean } : {}),
+    ...(readOptionalString(value.name) !== undefined ? { name: value.name as string } : {}),
+    ...(readOptionalString(value.version) !== undefined
+      ? { version: value.version as string }
+      : {}),
+    ...(readOptionalNumber(value.api) !== undefined ? { api: value.api as number } : {}),
+  };
+}
+
+export function parseCompanionStatus(value: unknown): CompanionStatusPayload | null {
+  if (!isRecord(value)) return null;
+  return {
+    ...(readOptionalBoolean(value.ok) !== undefined ? { ok: value.ok as boolean } : {}),
+    ...(readOptionalNumber(value.api) !== undefined ? { api: value.api as number } : {}),
+    ...(readOptionalString(value.version) !== undefined
+      ? { version: value.version as string }
+      : {}),
+    ...("companion" in value ? { companion: value.companion } : {}),
+    ...("t3App" in value ? { t3App: value.t3App } : {}),
+    ...("t3Service" in value ? { t3Service: value.t3Service } : {}),
+    ...("shouldRun" in value ? { shouldRun: value.shouldRun } : {}),
+    ...("frontend" in value ? { frontend: value.frontend } : {}),
+    ...("port" in value ? { port: value.port } : {}),
+    ...("lastError" in value ? { lastError: value.lastError } : {}),
+  };
+}
+
+export function companionProcessState(value: unknown): CompanionProcessState {
+  if (value === true) return "running";
+  if (value === false) return "stopped";
+  if (typeof value !== "string") return "unknown";
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "running" || normalized === "up" || normalized === "started") {
+    return "running";
+  }
+  if (
+    normalized === "stopped" ||
+    normalized === "down" ||
+    normalized === "exited" ||
+    normalized === "idle"
+  ) {
+    return "stopped";
+  }
+  return "unknown";
+}
+
+export function readCompanionFlag(value: unknown): CompanionFlag | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "boolean") return { kind: "boolean", value };
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return { kind: "text", value: String(value) };
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? { kind: "text", value: trimmed } : null;
+  }
+  return null;
+}
+
+export function companionFrontendKind(frontend: unknown): "skein" | "official" | "other" | null {
+  if (typeof frontend !== "string") return null;
+  const normalized = frontend.trim().toLowerCase();
+  if (normalized.length === 0) return null;
+  if (normalized === "skein") return "skein";
+  if (normalized === "official") return "official";
+  return "other";
+}
+
+export function deriveCompanionView(
+  health: CompanionHealth | null,
+  status: CompanionStatusPayload | null,
+): CompanionView {
+  if (health === null) return { state: "unavailable" };
+  if (health.ok === false) return { state: "unavailable" };
+  if (health.name !== undefined && health.name !== "skein-companion") {
+    return { state: "incompatible", health, status };
+  }
+  const api = health.api ?? status?.api;
+  if (api !== COMPANION_API_VERSION) {
+    return { state: "incompatible", health, status };
+  }
+  const processState = companionProcessState(status?.companion);
+  if (processState === "stopped") {
+    return { state: "stopped", health, status };
+  }
+  return { state: "running", health, status };
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function timeoutSignal(timeoutMs: number): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined;
+}
+
+async function getJson(
+  fetchImpl: CompanionFetch,
+  path: string,
+  timeoutMs: number,
+): Promise<unknown | null> {
+  try {
+    const signal = timeoutSignal(timeoutMs);
+    const response = await fetchImpl(`${COMPANION_BASE_URL}${path}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) return null;
+    return await readJson(response);
+  } catch {
+    return null;
+  }
+}
+
+/** Probe Companion. Network, CORS, and parse failures become unavailable and never throw. */
+export async function fetchCompanionView(
+  fetchImpl: CompanionFetch = fetch,
+  timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
+): Promise<CompanionView> {
+  const health = parseCompanionHealth(await getJson(fetchImpl, "/v1/health", timeoutMs));
+  if (health === null) return { state: "unavailable" };
+  const status = parseCompanionStatus(await getJson(fetchImpl, "/v1/status", timeoutMs));
+  return deriveCompanionView(health, status);
+}
+
+export type CompanionRestartResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: "unavailable" | "session" | "restart" };
+
+function readSessionToken(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  return typeof value.token === "string" && value.token.length > 0 ? value.token : null;
+}
+
+/** Ask Companion to restart. Failures return a result so the settings page never throws. */
+export async function restartCompanion(
+  options: {
+    readonly fetchImpl?: CompanionFetch;
+    readonly timeoutMs?: number;
+  } = {},
+): Promise<CompanionRestartResult> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
+  const signal = timeoutSignal(timeoutMs);
+
+  let sessionResponse: Response;
+  try {
+    sessionResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/session`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+      },
+      ...(signal ? { signal } : {}),
+    });
+  } catch {
+    return { ok: false, code: "unavailable" };
+  }
+  if (!sessionResponse.ok) {
+    return { ok: false, code: "session" };
+  }
+  const token = readSessionToken(await readJson(sessionResponse));
+  if (token === null) {
+    return { ok: false, code: "session" };
+  }
+
+  let restartResponse: Response;
+  try {
+    restartResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/restart`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      ...(signal ? { signal } : {}),
+    });
+  } catch {
+    return { ok: false, code: "unavailable" };
+  }
+  if (!restartResponse.ok) {
+    return { ok: false, code: "restart" };
+  }
+  return { ok: true };
+}

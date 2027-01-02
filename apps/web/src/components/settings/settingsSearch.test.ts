@@ -79,6 +79,10 @@ describe("searchSettings", () => {
         scope: "environment-defaults",
       });
     }
+    expect(searchSettings("companion")[0]).toMatchObject({
+      id: "companion-status",
+      to: "/settings/companion",
+    });
   });
 
   it("finds settings by the section heading they sit under", () => {
