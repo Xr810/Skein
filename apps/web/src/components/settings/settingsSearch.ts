@@ -1870,6 +1870,36 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/companion",
     searchTerms: [msg("companion write token session permission manage")],
   },
+  {
+    id: "companion-memory-search",
+    title: msg("Search Companion memory"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion memory search source preference decision summary")],
+  },
+  {
+    id: "companion-memory-write",
+    title: msg("Save Companion memory"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion memory write edit delete share token")],
+  },
+  {
+    id: "companion-memory-import",
+    title: msg("Import Companion memory"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion memory import preview undo local notes")],
+  },
+  {
+    id: "companion-instructions",
+    title: msg("Companion instructions"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion agents.md claude.md instructions sources conflicts")],
+  },
+  {
+    id: "companion-instructions-preview",
+    title: msg("Preview Companion instructions"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion instructions diff preview write confirm")],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];

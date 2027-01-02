@@ -83,6 +83,9 @@ describe("searchSettings", () => {
       id: "companion-status",
       to: "/settings/companion",
     });
+    expect(searchSettings("companion memory")[0]).toMatchObject({
+      to: "/settings/companion",
+    });
   });
 
   it("finds settings by the section heading they sit under", () => {

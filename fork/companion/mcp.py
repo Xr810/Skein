@@ -17,23 +17,127 @@ TOOLS = (
          inputSchema=dict(type="object", properties={}, additionalProperties=False),
          annotations=dict(readOnlyHint=True, destructiveHint=False)),
     dict(name="companion_search",
-         description="Search Companion records in the requested project/cwd scope. Refuses a mismatched caller scope.",
+         description="Search shared Companion memory in the requested scope. Caller scope comes from the process, not tool arguments.",
          inputSchema=dict(type="object",
                           properties=dict(query=dict(type="string"),
                                           project=dict(type="string"),
-                                          cwd=dict(type="string")),
+                                          cwd=dict(type="string"),
+                                          environment=dict(type="string"),
+                                          kind=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_get",
+         description="Get one shared memory record by id in the requested scope.",
+         inputSchema=dict(type="object",
+                          properties=dict(id=dict(type="string"),
+                                          project=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          environment=dict(type="string")),
+                          required=["id"],
                           additionalProperties=False),
          annotations=dict(readOnlyHint=True, destructiveHint=False)),
     dict(name="companion_write",
-         description="Write a Companion record. Requires the local write token.",
+         description="Write a shared memory record. Requires the local write token.",
          inputSchema=dict(type="object",
                           properties=dict(text=dict(type="string"),
                                           project=dict(type="string"),
                                           cwd=dict(type="string"),
+                                          environment=dict(type="string"),
+                                          kind=dict(type="string"),
+                                          share=dict(type="string"),
+                                          source=dict(type="string"),
                                           id=dict(type="string")),
                           required=["text"],
                           additionalProperties=False),
          annotations=dict(readOnlyHint=False, destructiveHint=False)),
+    dict(name="companion_delete",
+         description="Delete a shared memory record. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(id=dict(type="string"),
+                                          project=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          environment=dict(type="string")),
+                          required=["id"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=True)),
+    dict(name="companion_import_preview",
+         description="Preview local project memory import candidates. Does not write or delete originals.",
+         inputSchema=dict(type="object",
+                          properties=dict(project=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          environment=dict(type="string"),
+                                          items=dict(type="array")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_import",
+         description="Import previewed local memory after confirmation. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(project=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          environment=dict(type="string"),
+                                          items=dict(type="array"),
+                                          confirm=dict(type="boolean")),
+                          required=["confirm"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=False)),
+    dict(name="companion_import_undo",
+         description="Undo the last memory import. Requires the local write token.",
+         inputSchema=dict(type="object", properties={}, additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=True)),
+    dict(name="companion_instructions",
+         description="Collect AGENTS.md and CLAUDE.md sources for a cwd and list conflicts.",
+         inputSchema=dict(type="object",
+                          properties=dict(cwd=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_instructions_diff",
+         description="Preview a diff of instruction files for a cwd. Does not write files.",
+         inputSchema=dict(type="object",
+                          properties=dict(cwd=dict(type="string"),
+                                          left=dict(type="string"),
+                                          right=dict(type="string"),
+                                          path=dict(type="string"),
+                                          proposed=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_instructions_write",
+         description="Write AGENTS.md or CLAUDE.md after confirmation. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(cwd=dict(type="string"),
+                                          path=dict(type="string"),
+                                          content=dict(type="string"),
+                                          confirm=dict(type="boolean")),
+                          required=["path", "content", "confirm"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=True)),
+    dict(name="companion_extract",
+         description="Extract memory candidates from authorized task text. Filters secrets and does not write.",
+         inputSchema=dict(type="object",
+                          properties=dict(text=dict(type="string"),
+                                          authorized=dict(type="boolean"),
+                                          project=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          environment=dict(type="string"),
+                                          source=dict(type="string")),
+                          required=["text", "authorized"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_extract_confirm",
+         description="Write confirmed extract candidates. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(candidates=dict(type="array"),
+                                          authorized=dict(type="boolean"),
+                                          confirm=dict(type="boolean"),
+                                          project=dict(type="string"),
+                                          cwd=dict(type="string"),
+                                          environment=dict(type="string")),
+                          required=["candidates", "authorized", "confirm"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=False)),
+    dict(name="companion_undo",
+         description="Undo the last shared-memory mutation. Requires the local write token.",
+         inputSchema=dict(type="object", properties={}, additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=True)),
 )
 
 
@@ -84,7 +188,36 @@ def text_result(payload, is_error=False):
 def caller_scope():
     cwd = os.environ.get("SKEIN_COMPANION_CWD") or os.getcwd()
     project = os.environ.get("SKEIN_COMPANION_PROJECT")
-    return project, cwd
+    environment = os.environ.get("SKEIN_COMPANION_ENVIRONMENT")
+    return environment, project, cwd
+
+
+def scoped_query(arguments, extra=None):
+    environment, project, cwd = caller_scope()
+    requested_project = arguments.get("project")
+    requested_cwd = arguments.get("cwd")
+    requested_environment = arguments.get("environment")
+    if not requested_project and not requested_cwd and not requested_environment:
+        requested_cwd = cwd
+    payload = dict(project=requested_project, cwd=requested_cwd, environment=requested_environment,
+                   callerProject=project, callerCwd=cwd, callerEnvironment=environment)
+    if extra:
+        payload.update(extra)
+    return {key: value for key, value in payload.items() if value not in (None, "")}
+
+
+def scoped_body(arguments):
+    environment, project, cwd = caller_scope()
+    body = dict(arguments)
+    body.pop("callerProject", None)
+    body.pop("callerCwd", None)
+    body.pop("callerEnvironment", None)
+    if not body.get("project") and not body.get("cwd") and not body.get("environment"):
+        body["cwd"] = cwd
+    body["callerProject"] = project
+    body["callerCwd"] = cwd
+    body["callerEnvironment"] = environment
+    return {key: value for key, value in body.items() if value not in (None, "")}
 
 
 def call_tool(name, arguments):
@@ -95,20 +228,59 @@ def call_tool(name, arguments):
         payload = dict(ok=status == 200, health=health, manage=manage, mcpCommand=MCP_COMMAND)
         return text_result(payload, is_error=status != 200)
     if name == "companion_search":
-        project, cwd = arguments.get("project"), arguments.get("cwd")
-        caller_project, caller_cwd = caller_scope()
-        if not project and not cwd:
-            cwd = caller_cwd
-        query = urlencode({key: value for key, value in dict(
-            q=arguments.get("query") or "", project=project, cwd=cwd,
-            callerProject=caller_project, callerCwd=caller_cwd).items() if value})
+        query = urlencode(scoped_query(arguments, dict(q=arguments.get("query") or "",
+                                                       kind=arguments.get("kind"))))
         status, payload = http("GET", "/v1/manage/search?" + query)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_get":
+        query = urlencode(scoped_query(arguments, dict(id=arguments.get("id"))))
+        status, payload = http("GET", "/v1/manage/get?" + query)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     if name == "companion_write":
-        body = dict(text=arguments.get("text"), project=arguments.get("project"),
-                    cwd=arguments.get("cwd") or caller_scope()[1],
-                    id=arguments.get("id"))
+        body = scoped_body(dict(text=arguments.get("text"), project=arguments.get("project"),
+                                cwd=arguments.get("cwd"),
+                                environment=arguments.get("environment"),
+                                kind=arguments.get("kind"), share=arguments.get("share"),
+                                source=arguments.get("source") or "mcp", id=arguments.get("id")))
         status, payload = http("POST", "/v1/manage/write", body, write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_delete":
+        status, payload = http("POST", "/v1/manage/delete", scoped_body(arguments), write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_import_preview":
+        if arguments.get("items") is not None:
+            status, payload = http("POST", "/v1/manage/import-preview", scoped_body(arguments))
+        else:
+            status, payload = http("GET", "/v1/manage/import-preview?" + urlencode(scoped_query(arguments)))
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_import":
+        status, payload = http("POST", "/v1/manage/import", scoped_body(arguments), write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_import_undo":
+        status, payload = http("POST", "/v1/manage/import-undo", {}, write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_instructions":
+        query = urlencode(scoped_query(arguments))
+        status, payload = http("GET", "/v1/manage/instructions?" + query)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_instructions_diff":
+        query = urlencode(scoped_query(arguments, dict(left=arguments.get("left"),
+                                                       right=arguments.get("right"),
+                                                       path=arguments.get("path"),
+                                                       proposed=arguments.get("proposed"))))
+        status, payload = http("GET", "/v1/manage/instructions/diff?" + query)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_instructions_write":
+        status, payload = http("POST", "/v1/manage/instructions/write", scoped_body(arguments), write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_extract":
+        status, payload = http("POST", "/v1/manage/extract", scoped_body(arguments))
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_extract_confirm":
+        status, payload = http("POST", "/v1/manage/extract-confirm", scoped_body(arguments), write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_undo":
+        status, payload = http("POST", "/v1/manage/undo", {}, write=True)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     raise KeyError(name)
 
@@ -133,7 +305,7 @@ def handle(message):
             protocolVersion=requested if isinstance(requested, str) else PROTOCOL,
             capabilities=dict(tools=dict(listChanged=False)),
             serverInfo=dict(name="skein-companion", version=VERSION),
-            instructions="Local Skein Companion tools. companion_write needs the loopback write token."))
+            instructions="Local Skein Companion tools. Writes need the loopback write token."))
     if method in ("notifications/initialized", "notifications/cancelled"):
         return
     if method == "ping":

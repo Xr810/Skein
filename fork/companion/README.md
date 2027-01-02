@@ -1,4 +1,4 @@
-# Skein Companion (P25/P26)
+# Skein Companion (P25/P26/P27)
 
 Run from the checkout on macOS with Command Line Tools installed.
 
@@ -34,18 +34,42 @@ local command clients). They do not require a token:
 - `GET /v1/health`
 - `GET /v1/status`
 - `GET /v1/manage/status` → `{ok, api, mcpCommand, read:true, write, lastError}`
-- `GET /v1/manage/search?q=&project=&cwd=&callerProject=&callerCwd=`
+- `GET /v1/manage/search?q=&project=&cwd=&environment=&kind=&callerProject=&callerCwd=&callerEnvironment=`
+- `GET /v1/manage/get?id=&project=&cwd=&environment=`
+- `GET /v1/manage/import-preview?project=&cwd=&environment=`
+- `POST /v1/manage/import-preview` with optional `{items}`
+- `GET /v1/manage/instructions?cwd=`
+- `GET /v1/manage/instructions/diff?cwd=&left=&right=&path=&proposed=`
+- `POST /v1/manage/extract` with `{text, authorized:true, project, cwd}`
 
 Write routes require `Authorization: Bearer` with the session token or the
 token file at `~/Library/Application Support/Skein Companion/token`:
 
 - `POST /v1/restart`
 - `POST /v1/manage/write-check`
-- `POST /v1/manage/write` with JSON `{text, project, cwd, id?}`
+- `POST /v1/manage/write` with JSON `{text, project, cwd, environment?, kind?, share?, source?, id?}`
+- `POST /v1/manage/delete` with `{id, project, cwd, environment?}`
+- `POST /v1/manage/undo`
+- `POST /v1/manage/import` with `{confirm:true, project, cwd, environment?, items?}`
+- `POST /v1/manage/import-undo`
+- `POST /v1/manage/extract-confirm` with `{confirm:true, authorized:true, candidates}`
+- `POST /v1/manage/instructions/write` with `{confirm:true, cwd, path, content}`
 
-Search refuses a caller project/cwd that does not match the requested scope.
-P26 stores a small `records.json` under Companion home so a phone-originated
-Mac thread can retrieve a known record. P27 replaces that store.
+The settings page also accepts these aliases: `GET /v1/memory/search`,
+`GET /v1/memory/item`, `POST /v1/memory/write`, `POST /v1/memory/delete`,
+`POST /v1/memory/import-preview`, `POST /v1/memory/import`,
+`POST /v1/memory/import-undo`, `GET /v1/instructions`,
+`POST /v1/instructions/preview`, and `POST /v1/instructions/write`.
+Kind names `preference`, `decision`, and `summary` map to the stored kinds.
+
+Search refuses a caller project/cwd/environment that does not match the
+requested scope. Shared memory lives in `memory.json` under Companion home.
+Records have a kind (`global_preference`, `project_decision`, `stage_summary`),
+an explicit share scope, source, and created/updated times. Harness-private
+memory is never read. Import preview reads P26 `records.json`, optional
+`local-memory.json`, `{cwd}/.skein/project-memory.json`, and supplied P5
+localStorage dumps. Originals stay in place. Instruction writes happen only
+after a token and `confirm:true`.
 
 ## MCP command
 
@@ -56,8 +80,18 @@ it here; add it later in T3 Tools after review:
 python3 -B ~/Developer/Skein-Companion/mcp.py
 ```
 
-Tools: `companion_status` and `companion_search` are reads. `companion_write`
-requires the local write token. Companion itself does not join T3 Connect.
+Read tools: `companion_status`, `companion_search`, `companion_get`,
+`companion_import_preview`, `companion_instructions`,
+`companion_instructions_diff`, `companion_extract`.
+
+Write tools need the local write token: `companion_write`, `companion_delete`,
+`companion_import`, `companion_import_undo`, `companion_instructions_write`,
+`companion_extract_confirm`, `companion_undo`.
+
+MCP caller scope comes from `SKEIN_COMPANION_ENVIRONMENT`,
+`SKEIN_COMPANION_PROJECT`, and `SKEIN_COMPANION_CWD` or the process cwd.
+Model-supplied caller fields are ignored. Companion itself does not join T3
+Connect.
 
 If the port is busy the watcher reports the error and retries on the next
 check. Diagnostics are in `~/Library/Application Support/Skein Companion/`.

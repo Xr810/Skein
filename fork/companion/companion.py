@@ -1,4 +1,4 @@
-"""Loopback-only P25/P26 HTTP worker. The watcher owns its lifetime."""
+"""Loopback-only P25–P27 HTTP worker. The watcher owns its lifetime."""
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -12,6 +12,9 @@ import tempfile
 import threading
 from urllib.parse import parse_qs, urlparse
 
+import extract
+import importer
+import instructions
 import store
 
 HOST = "127.0.0.1"
@@ -20,17 +23,51 @@ VERSION = "0.1.0"
 API = 1
 HOME = Path.home() / "Library/Application Support/Skein Companion"
 MCP_COMMAND = "python3 -B ~/Developer/Skein-Companion/mcp.py"
-MAX_BODY = 65536
+MAX_BODY = 262144
 READ_ROUTES = {
     ("GET", "/v1/health"),
     ("GET", "/v1/status"),
     ("GET", "/v1/manage/status"),
     ("GET", "/v1/manage/search"),
+    ("GET", "/v1/manage/get"),
+    ("GET", "/v1/manage/import-preview"),
+    ("GET", "/v1/manage/instructions"),
+    ("GET", "/v1/manage/instructions/diff"),
+    ("POST", "/v1/manage/import-preview"),
+    ("POST", "/v1/manage/extract"),
+    ("GET", "/v1/memory/search"),
+    ("GET", "/v1/memory/item"),
+    ("POST", "/v1/memory/import-preview"),
+    ("GET", "/v1/instructions"),
+    ("POST", "/v1/instructions/preview"),
 }
 WRITE_ROUTES = {
     ("POST", "/v1/restart"),
     ("POST", "/v1/manage/write-check"),
     ("POST", "/v1/manage/write"),
+    ("POST", "/v1/manage/delete"),
+    ("POST", "/v1/manage/undo"),
+    ("POST", "/v1/manage/import"),
+    ("POST", "/v1/manage/import-undo"),
+    ("POST", "/v1/manage/extract-confirm"),
+    ("POST", "/v1/manage/instructions/write"),
+    ("POST", "/v1/memory/write"),
+    ("POST", "/v1/memory/delete"),
+    ("POST", "/v1/memory/import"),
+    ("POST", "/v1/memory/import-undo"),
+    ("POST", "/v1/instructions/write"),
+}
+ROUTE_ALIASES = {
+    ("GET", "/v1/memory/search"): ("GET", "/v1/manage/search"),
+    ("GET", "/v1/memory/item"): ("GET", "/v1/manage/get"),
+    ("POST", "/v1/memory/import-preview"): ("POST", "/v1/manage/import-preview"),
+    ("GET", "/v1/instructions"): ("GET", "/v1/manage/instructions"),
+    ("POST", "/v1/instructions/preview"): ("GET", "/v1/manage/instructions/diff"),
+    ("POST", "/v1/memory/write"): ("POST", "/v1/manage/write"),
+    ("POST", "/v1/memory/delete"): ("POST", "/v1/manage/delete"),
+    ("POST", "/v1/memory/import"): ("POST", "/v1/manage/import"),
+    ("POST", "/v1/memory/import-undo"): ("POST", "/v1/manage/import-undo"),
+    ("POST", "/v1/instructions/write"): ("POST", "/v1/manage/instructions/write"),
 }
 
 
@@ -58,6 +95,24 @@ def read_state():
     except (OSError, ValueError):
         return dict(t3App=False, t3Service=False, shouldRun=False,
                     frontend="unknown", lastError="status unavailable")
+
+
+def query_scope(query):
+    return dict(environment=first(query, "environment"), project=first(query, "project"),
+                cwd=first(query, "cwd"), callerEnvironment=first(query, "callerEnvironment"),
+                callerProject=first(query, "callerProject"), callerCwd=first(query, "callerCwd"))
+
+
+def body_scope(body):
+    return dict(environment=body.get("environment"), project=body.get("project"),
+                cwd=body.get("cwd"), callerEnvironment=body.get("callerEnvironment"),
+                callerProject=body.get("callerProject"), callerCwd=body.get("callerCwd"))
+
+
+def refuse_mismatch(scope):
+    return store.scope_mismatch(scope.get("project"), scope.get("cwd"),
+                                scope.get("callerProject"), scope.get("callerCwd"),
+                                scope.get("environment"), scope.get("callerEnvironment"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -118,6 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"ok": False, "error": "write permission required"}, origin)
         if route not in READ_ROUTES and route not in WRITE_ROUTES and route != ("POST", "/v1/session"):
             return self.reply(404, {"ok": False}, origin)
+        route = ROUTE_ALIASES.get(route, route)
         if route == ("GET", "/v1/health"):
             data = dict(ok=True, name="skein-companion", version=VERSION, api=API)
         elif route == ("GET", "/v1/status"):
@@ -137,26 +193,154 @@ class Handler(BaseHTTPRequestHandler):
             data = dict(ok=True, api=API, mcpCommand=MCP_COMMAND, read=True,
                         write=self.authorized(), lastError=state.get("lastError"))
         elif route == ("GET", "/v1/manage/search"):
-            project, cwd = first(query, "project"), first(query, "cwd")
-            if store.scope_mismatch(project, cwd, first(query, "callerProject"),
-                                    first(query, "callerCwd")):
+            scope = query_scope(query)
+            if refuse_mismatch(scope):
                 return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
             try:
-                results = store.search(first(query, "q"), project, cwd)
+                results = store.search(first(query, "q"), scope["project"], scope["cwd"],
+                                       scope["environment"], first(query, "kind"))
             except ValueError as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
-            data = dict(ok=True, results=results, scope=dict(project=store.normalize_project(project),
-                                                            cwd=store.normalize_cwd(cwd)))
+            data = dict(ok=True, results=results, scope=dict(
+                environment=store.normalize_environment(scope["environment"]),
+                project=store.normalize_project(scope["project"]),
+                cwd=store.normalize_cwd(scope["cwd"])))
+        elif route == ("GET", "/v1/manage/get"):
+            scope = query_scope(query)
+            if refuse_mismatch(scope):
+                return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+            try:
+                record = store.get(first(query, "id"), scope["project"], scope["cwd"],
+                                   scope["environment"])
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+            if not record:
+                return self.reply(404, {"ok": False, "error": "record not found"}, origin)
+            data = dict(ok=True, record=record)
+        elif route in (("GET", "/v1/manage/import-preview"), ("POST", "/v1/manage/import-preview")):
+            try:
+                body = self.read_json() if self.command == "POST" else {}
+                scope = body_scope(body) if self.command == "POST" else query_scope(query)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                report = importer.preview(scope["environment"], scope["project"], scope["cwd"],
+                                          body.get("items") if body else None)
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+            data = dict(ok=True, **report)
+        elif route == ("GET", "/v1/manage/instructions"):
+            scope = query_scope(query)
+            if refuse_mismatch(scope):
+                return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+            try:
+                data = instructions.inventory(scope["cwd"] or first(query, "cwd"))
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("GET", "/v1/manage/instructions/diff"):
+            try:
+                body = self.read_json() if self.command == "POST" else {}
+                scope = body_scope(body) if self.command == "POST" else query_scope(query)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                cwd = scope["cwd"] or (body.get("cwd") if body else None) or first(query, "cwd")
+                if self.command == "POST" and not first(query, "left") and not (body or {}).get("proposed"):
+                    data = instructions.inventory(cwd)
+                    preview = instructions.diff_preview(cwd)
+                    data["diff"] = preview.get("diff") or data.get("diff") or ""
+                else:
+                    data = instructions.diff_preview(
+                        cwd,
+                        (body or {}).get("left") or first(query, "left"),
+                        (body or {}).get("right") or first(query, "right"),
+                        (body or {}).get("proposed") or first(query, "proposed"),
+                        (body or {}).get("path") or first(query, "path"))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/extract"):
+            try:
+                body = self.read_json()
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                data = extract.preview(body.get("text"), body.get("authorized"),
+                                       scope["environment"], scope["project"], scope["cwd"],
+                                       body.get("source"))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
         elif route == ("POST", "/v1/manage/write-check"):
             data = dict(ok=True, write=True)
         elif route == ("POST", "/v1/manage/write"):
             try:
                 body = self.read_json()
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
                 record = store.write(body.get("text"), body.get("project"), body.get("cwd"),
-                                     body.get("id"))
+                                     body.get("id"), body.get("kind"), body.get("environment"),
+                                     body.get("share"), body.get("source"))
             except (ValueError, json.JSONDecodeError) as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
             data = dict(ok=True, record=record)
+        elif route == ("POST", "/v1/manage/delete"):
+            try:
+                body = self.read_json()
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                record = store.delete(body.get("id"), scope["project"], scope["cwd"],
+                                      scope["environment"])
+            except (ValueError, json.JSONDecodeError) as error:
+                message = str(error)
+                code = 404 if message == "record not found" else 400
+                return self.reply(code, {"ok": False, "error": message}, origin)
+            data = dict(ok=True, record=record)
+        elif route == ("POST", "/v1/manage/undo"):
+            try:
+                data = store.undo()
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/import"):
+            try:
+                body = self.read_json()
+                if body.get("confirm") is not True and parsed.path != "/v1/memory/import":
+                    raise ValueError("import requires confirm")
+                if parsed.path == "/v1/memory/import" and body.get("confirm") is False:
+                    raise ValueError("import requires confirm")
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                report = importer.confirm(scope["environment"], scope["project"], scope["cwd"],
+                                          body.get("items"), body.get("ids"))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+            data = dict(ok=True, **report)
+        elif route == ("POST", "/v1/manage/import-undo"):
+            try:
+                data = store.undo_import()
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/extract-confirm"):
+            try:
+                body = self.read_json()
+                if body.get("confirm") is not True:
+                    raise ValueError("extract confirm requires confirm")
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                data = extract.confirm(body.get("candidates"), body.get("authorized"),
+                                       scope["environment"], scope["project"], scope["cwd"])
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/instructions/write"):
+            try:
+                body = self.read_json()
+                scope = body_scope(body)
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                data = instructions.write(scope["cwd"], body.get("path"), body.get("content"),
+                                          body.get("confirm"))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
         else:
             return self.reply(404, {"ok": False}, origin)
         self.reply(200, data, origin)

@@ -15,7 +15,8 @@ TARGET = DOMAIN + "/" + LABEL
 ROOT = Path.home() / "Developer/Skein-Companion"
 PLIST = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 MARKER = ".skein-companion"
-FILES = ("companion.py", "watcher.py", "install.py", "mcp.py", "store.py")
+FILES = ("companion.py", "watcher.py", "install.py", "mcp.py", "store.py",
+         "importer.py", "instructions.py", "extract.py")
 
 
 def launch(*args, check=True):

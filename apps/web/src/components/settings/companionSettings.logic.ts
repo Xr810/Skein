@@ -76,11 +76,11 @@ export type CompanionPageView = {
 
 export type CompanionFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isCompanionRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function readOptionalString(value: unknown): string | undefined {
+export function readCompanionOptionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
@@ -93,11 +93,13 @@ function readOptionalBoolean(value: unknown): boolean | undefined {
 }
 
 export function parseCompanionHealth(value: unknown): CompanionHealth | null {
-  if (!isRecord(value)) return null;
+  if (!isCompanionRecord(value)) return null;
   return {
     ...(readOptionalBoolean(value.ok) !== undefined ? { ok: value.ok as boolean } : {}),
-    ...(readOptionalString(value.name) !== undefined ? { name: value.name as string } : {}),
-    ...(readOptionalString(value.version) !== undefined
+    ...(readCompanionOptionalString(value.name) !== undefined
+      ? { name: value.name as string }
+      : {}),
+    ...(readCompanionOptionalString(value.version) !== undefined
       ? { version: value.version as string }
       : {}),
     ...(readOptionalNumber(value.api) !== undefined ? { api: value.api as number } : {}),
@@ -105,11 +107,11 @@ export function parseCompanionHealth(value: unknown): CompanionHealth | null {
 }
 
 export function parseCompanionStatus(value: unknown): CompanionStatusPayload | null {
-  if (!isRecord(value)) return null;
+  if (!isCompanionRecord(value)) return null;
   return {
     ...(readOptionalBoolean(value.ok) !== undefined ? { ok: value.ok as boolean } : {}),
     ...(readOptionalNumber(value.api) !== undefined ? { api: value.api as number } : {}),
-    ...(readOptionalString(value.version) !== undefined
+    ...(readCompanionOptionalString(value.version) !== undefined
       ? { version: value.version as string }
       : {}),
     ...("companion" in value ? { companion: value.companion } : {}),
@@ -123,11 +125,11 @@ export function parseCompanionStatus(value: unknown): CompanionStatusPayload | n
 }
 
 export function parseCompanionManageStatus(value: unknown): CompanionManageStatus | null {
-  if (!isRecord(value)) return null;
+  if (!isCompanionRecord(value)) return null;
   return {
     ...(readOptionalBoolean(value.ok) !== undefined ? { ok: value.ok as boolean } : {}),
     ...(readOptionalNumber(value.api) !== undefined ? { api: value.api as number } : {}),
-    ...(readOptionalString(value.mcpCommand) !== undefined
+    ...(readCompanionOptionalString(value.mcpCommand) !== undefined
       ? { mcpCommand: value.mcpCommand as string }
       : {}),
     ...(readOptionalBoolean(value.read) !== undefined ? { read: value.read as boolean } : {}),
@@ -225,7 +227,7 @@ export function deriveCompanionView(
   return { state: "running", health, status };
 }
 
-async function readJson(response: Response): Promise<unknown> {
+export async function readCompanionJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch {
@@ -233,7 +235,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-function timeoutSignal(timeoutMs: number): AbortSignal | undefined {
+export function companionTimeoutSignal(timeoutMs: number): AbortSignal | undefined {
   return typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
     ? AbortSignal.timeout(timeoutMs)
     : undefined;
@@ -245,23 +247,23 @@ async function getJson(
   timeoutMs: number,
 ): Promise<unknown | null> {
   try {
-    const signal = timeoutSignal(timeoutMs);
+    const signal = companionTimeoutSignal(timeoutMs);
     const response = await fetchImpl(`${COMPANION_BASE_URL}${path}`, {
       method: "GET",
       headers: { Accept: "application/json" },
       ...(signal ? { signal } : {}),
     });
     if (!response.ok) return null;
-    return await readJson(response);
+    return await readCompanionJson(response);
   } catch {
     return null;
   }
 }
 
-function readErrorMessage(value: unknown): string | undefined {
-  if (!isRecord(value)) return undefined;
+export function readCompanionErrorMessage(value: unknown): string | undefined {
+  if (!isCompanionRecord(value)) return undefined;
   for (const key of ["error", "lastError", "message"] as const) {
-    const text = readOptionalString(value[key])?.trim();
+    const text = readCompanionOptionalString(value[key])?.trim();
     if (text) return text;
   }
   return undefined;
@@ -312,12 +314,12 @@ export type CompanionWriteCheckResult =
       readonly message?: string;
     };
 
-type CompanionSessionResult =
+export type CompanionSessionResult =
   | { readonly ok: true; readonly token: string }
   | { readonly ok: false; readonly code: "unavailable" | "session" };
 
 function readSessionToken(value: unknown): string | null {
-  if (!isRecord(value)) return null;
+  if (!isCompanionRecord(value)) return null;
   return typeof value.token === "string" && value.token.length > 0 ? value.token : null;
 }
 
@@ -328,11 +330,11 @@ function companionBearerHeaders(token: string): HeadersInit {
   };
 }
 
-async function requestCompanionSession(
+export async function requestCompanionSession(
   fetchImpl: CompanionFetch,
   timeoutMs: number,
 ): Promise<CompanionSessionResult> {
-  const signal = timeoutSignal(timeoutMs);
+  const signal = companionTimeoutSignal(timeoutMs);
   let sessionResponse: Response;
   try {
     sessionResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/session`, {
@@ -348,7 +350,7 @@ async function requestCompanionSession(
   if (!sessionResponse.ok) {
     return { ok: false, code: "session" };
   }
-  const token = readSessionToken(await readJson(sessionResponse));
+  const token = readSessionToken(await readCompanionJson(sessionResponse));
   if (token === null) {
     return { ok: false, code: "session" };
   }
@@ -367,7 +369,7 @@ export async function restartCompanion(
   const session = await requestCompanionSession(fetchImpl, timeoutMs);
   if (!session.ok) return session;
 
-  const signal = timeoutSignal(timeoutMs);
+  const signal = companionTimeoutSignal(timeoutMs);
   let restartResponse: Response;
   try {
     restartResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/restart`, {
@@ -399,7 +401,7 @@ export async function checkCompanionWriteAccess(
   const session = await requestCompanionSession(fetchImpl, timeoutMs);
   if (!session.ok) return session;
 
-  const signal = timeoutSignal(timeoutMs);
+  const signal = companionTimeoutSignal(timeoutMs);
   let writeResponse: Response;
   try {
     writeResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/manage/write-check`, {
@@ -411,15 +413,15 @@ export async function checkCompanionWriteAccess(
     return { ok: false, code: "unavailable" };
   }
 
-  const body = await readJson(writeResponse);
-  const message = readErrorMessage(body);
+  const body = await readCompanionJson(writeResponse);
+  const message = readCompanionErrorMessage(body);
   if (writeResponse.status === 404) {
     return { ok: false, code: "missing", ...(message ? { message } : {}) };
   }
   if (writeResponse.status === 401 || writeResponse.status === 403) {
     return { ok: false, code: "forbidden", ...(message ? { message } : {}) };
   }
-  if (!writeResponse.ok || (isRecord(body) && body.ok === false)) {
+  if (!writeResponse.ok || (isCompanionRecord(body) && body.ok === false)) {
     return { ok: false, code: "write", ...(message ? { message } : {}) };
   }
   return { ok: true };

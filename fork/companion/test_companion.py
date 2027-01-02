@@ -111,6 +111,9 @@ class Lifecycle(TemporaryHome):
         self.assertTrue((root / "watcher.py").exists())
         self.assertTrue((root / "mcp.py").exists())
         self.assertTrue((root / "store.py").exists())
+        self.assertTrue((root / "importer.py").exists())
+        self.assertTrue((root / "instructions.py").exists())
+        self.assertTrue((root / "extract.py").exists())
         (root / "project").touch()
         with patch("sys.argv", ["install.py", "uninstall"]):
             install.main()
@@ -118,7 +121,7 @@ class Lifecycle(TemporaryHome):
         self.assertEqual(list(root.iterdir()), [root / "project"])
 
 
-class HTTP(TemporaryHome):
+class CompanionServer(TemporaryHome):
     def setUp(self):
         super().setUp()
         self.server = companion.Server(companion.HOST, 0)
@@ -148,6 +151,8 @@ class HTTP(TemporaryHome):
         finally:
             conn.close()
 
+
+class HTTP(CompanionServer):
     def test_handshake(self):
         self.assertEqual(self.request("health"), (200, dict(
             ok=True, name="skein-companion", api=1, version="0.1.0")))
@@ -280,7 +285,12 @@ class MCP(TemporaryHome):
         self.mcp.stdin.flush()
         listed = self.rpc("tools/list", message_id=2)
         names = [tool["name"] for tool in listed["result"]["tools"]]
-        self.assertEqual(names, ["companion_status", "companion_search", "companion_write"])
+        self.assertEqual(names, [
+            "companion_status", "companion_search", "companion_get", "companion_write",
+            "companion_delete", "companion_import_preview", "companion_import",
+            "companion_import_undo", "companion_instructions", "companion_instructions_diff",
+            "companion_instructions_write", "companion_extract", "companion_extract_confirm",
+            "companion_undo"])
 
     def test_mcp_search_and_write_permission(self):
         cwd = str(self.root)
@@ -296,6 +306,9 @@ class MCP(TemporaryHome):
         refused = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
             query="known", project="alpha", cwd=str(self.root / "other"))), 5)
         self.assertEqual(refused["result"]["isError"], True)
+        crossed = self.rpc("tools/call", dict(name="companion_write", arguments=dict(
+            text="cross project", project="alpha", cwd=str(self.root / "other"))), 8)
+        self.assertEqual(crossed["result"]["isError"], True)
         spoofed = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
             query="known", project="alpha", cwd=str(self.root / "other"),
             callerProject="alpha", callerCwd=str(self.root / "other"))), 7)
@@ -305,3 +318,209 @@ class MCP(TemporaryHome):
             text="nope", project="alpha", cwd=cwd)), 6)
         self.assertEqual(denied["result"]["isError"], True)
         self.assertIn("write permission", denied["result"]["structuredContent"]["error"])
+
+
+class SharedMemory(CompanionServer):
+    def auth(self):
+        return "Bearer " + self.server.token
+
+    def test_scope_isolation(self):
+        alpha = str(self.root / "alpha")
+        beta = str(self.root / "beta")
+        Path(alpha).mkdir()
+        Path(beta).mkdir()
+        store.write("alpha decision", project="alpha", cwd=alpha, environment="mac",
+                    kind="project_decision", share="project")
+        store.write("beta decision", project="beta", cwd=beta, environment="mac",
+                    kind="project_decision", share="project")
+        store.write("other env", project="alpha", cwd=alpha, environment="linux",
+                    kind="project_decision", share="project")
+        hit = self.request("manage/search?q=decision&project=alpha&cwd=" + quote(alpha)
+                           + "&environment=mac")
+        texts = [item["text"] for item in hit[1]["results"]]
+        self.assertEqual(hit[0], 200)
+        self.assertEqual(texts, ["alpha decision"])
+        miss = self.request("manage/search?q=decision&project=beta&cwd=" + quote(beta)
+                            + "&environment=mac")
+        self.assertEqual([item["text"] for item in miss[1]["results"]], ["beta decision"])
+        env_miss = self.request("manage/search?q=env&project=alpha&cwd=" + quote(alpha)
+                                + "&environment=mac")
+        self.assertEqual(env_miss[1]["results"], [])
+        refused = self.request(
+            "manage/search?q=decision&project=alpha&cwd=" + quote(alpha)
+            + "&environment=mac&callerProject=beta&callerCwd=" + quote(beta)
+            + "&callerEnvironment=mac")
+        self.assertEqual(refused[0], 403)
+
+    def test_write_auth_and_get(self):
+        cwd = str(self.root / "alpha")
+        Path(cwd).mkdir()
+        body = dict(text="keep the branch green", project="alpha", cwd=cwd,
+                    environment="mac", kind="project_decision", share="project",
+                    source="codex")
+        self.assertEqual(self.request("manage/write", "POST", body=body)[0], 401)
+        self.assertEqual(self.request("manage/delete", "POST", body=dict(id="x", project="alpha"))[0], 401)
+        written = self.request("manage/write", "POST", Authorization=self.auth(), body=body)
+        self.assertEqual(written[0], 200)
+        record = written[1]["record"]
+        self.assertEqual(record["kind"], "project_decision")
+        self.assertEqual(record["share"], "project")
+        self.assertEqual(record["source"], "codex")
+        self.assertTrue(record["createdAt"])
+        self.assertTrue(record["updatedAt"])
+        got = self.request("manage/get?id=" + record["id"] + "&project=alpha&cwd=" + quote(cwd)
+                           + "&environment=mac")
+        self.assertEqual(got[0], 200)
+        self.assertEqual(got[1]["record"]["text"], "keep the branch green")
+        hidden = self.request("manage/get?id=" + record["id"] + "&project=beta&cwd=" + quote(cwd))
+        self.assertEqual(hidden[0], 404)
+
+    def test_delete_then_search_miss(self):
+        cwd = str(self.root / "alpha")
+        Path(cwd).mkdir()
+        record = store.write("temporary decision", project="alpha", cwd=cwd, environment="mac")
+        found = self.request("manage/search?q=temporary&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(len(found[1]["results"]), 1)
+        deleted = self.request("manage/delete", "POST", Authorization=self.auth(),
+                               body=dict(id=record["id"], project="alpha", cwd=cwd,
+                                         environment="mac"))
+        self.assertEqual(deleted[0], 200)
+        miss = self.request("manage/search?q=temporary&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(miss[1]["results"], [])
+        gone = self.request("manage/get?id=" + record["id"] + "&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(gone[0], 404)
+
+    def test_import_preview_and_undo(self):
+        cwd = str(self.root / "alpha")
+        Path(cwd).mkdir()
+        legacy = dict(records=[dict(id="old", project="alpha", cwd=cwd, text="legacy note")])
+        (self.home / "records.json").write_text(json.dumps(legacy))
+        local = Path(cwd) / ".skein"
+        local.mkdir()
+        memory = local / "project-memory.json"
+        memory.write_text(json.dumps(dict(items=[
+            dict(kind="decisions", text="legacy note", project="alpha", cwd=cwd),
+            dict(kind="summaries", text="stage one finished", project="alpha", cwd=cwd),
+        ])))
+        preview = self.request("manage/import-preview?project=alpha&cwd=" + quote(cwd)
+                               + "&environment=mac")
+        self.assertEqual(preview[0], 200)
+        texts = [item["text"] for item in preview[1]["candidates"]]
+        self.assertIn("legacy note", texts)
+        self.assertIn("stage one finished", texts)
+        self.assertEqual(len(texts), 2)
+        self.assertTrue(preview[1]["keptOriginals"])
+        self.assertEqual(self.request("manage/import", "POST",
+                                      body=dict(confirm=True, project="alpha", cwd=cwd))[0], 401)
+        imported = self.request("manage/import", "POST", Authorization=self.auth(),
+                                body=dict(confirm=True, project="alpha", cwd=cwd,
+                                          environment="mac"))
+        self.assertEqual(imported[0], 200)
+        self.assertEqual(len(imported[1]["imported"]), 2)
+        self.assertTrue((self.home / "records.json").exists())
+        self.assertTrue(memory.exists())
+        found = self.request("manage/search?q=stage&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(found[1]["results"][0]["kind"], "stage_summary")
+        undone = self.request("manage/import-undo", "POST", Authorization=self.auth(), body={})
+        self.assertEqual(undone[0], 200)
+        miss = self.request("manage/search?q=stage&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(miss[1]["results"], [])
+        self.assertTrue(memory.exists())
+        self.assertEqual(json.loads(memory.read_text())["items"][1]["text"], "stage one finished")
+
+    def test_instruction_conflict_listing(self):
+        cwd = self.root / "proj"
+        nested = cwd / "pkg"
+        nested.mkdir(parents=True)
+        (cwd / "AGENTS.md").write_text("Use tabs.\n")
+        (cwd / "CLAUDE.md").write_text("Use spaces.\n")
+        (nested / "AGENTS.md").write_text("Nested agents.\n")
+        listed = self.request("manage/instructions?cwd=" + quote(str(nested)))
+        self.assertEqual(listed[0], 200)
+        paths = [item["path"] for item in listed[1]["sources"] if item["origin"] == "project"]
+        self.assertIn(str((cwd / "AGENTS.md").resolve()), paths)
+        self.assertIn(str((cwd / "CLAUDE.md").resolve()), paths)
+        self.assertIn(str((nested / "AGENTS.md").resolve()), paths)
+        nested_source = next(
+            item for item in listed[1]["sources"]
+            if item["path"] == str((nested / "AGENTS.md").resolve()))
+        self.assertEqual(nested_source["text"], "Nested agents.\n")
+        kinds = [item["kind"] for item in listed[1]["conflicts"]]
+        self.assertIn("sibling-mismatch", kinds)
+        self.assertIn("divergent-copies", kinds)
+        sibling = next(item for item in listed[1]["conflicts"] if item["kind"] == "sibling-mismatch")
+        self.assertIn("Use tabs.", sibling["diff"])
+        self.assertIn("Use spaces.", sibling["diff"])
+        diff = self.request("manage/instructions/diff?cwd=" + quote(str(cwd)))
+        self.assertEqual(diff[0], 200)
+        self.assertTrue(diff[1]["diff"])
+        target = str((cwd / "AGENTS.md").resolve())
+        self.assertEqual(self.request("manage/instructions/write", "POST", body=dict(
+            cwd=str(cwd), path=target, content="Use tabs everywhere.\n", confirm=True))[0], 401)
+        denied = self.request("manage/instructions/write", "POST", Authorization=self.auth(),
+                              body=dict(cwd=str(cwd), path=target, content="Use tabs everywhere.\n"))
+        self.assertEqual(denied[0], 400)
+        self.assertEqual((cwd / "AGENTS.md").read_text(), "Use tabs.\n")
+        written = self.request("manage/instructions/write", "POST", Authorization=self.auth(),
+                               body=dict(cwd=str(cwd), path=target,
+                                         content="Use tabs everywhere.\n", confirm=True))
+        self.assertEqual(written[0], 200)
+        self.assertEqual((cwd / "AGENTS.md").read_text(), "Use tabs everywhere.\n")
+
+    def test_extract_filters_secrets_until_confirm(self):
+        cwd = str(self.root / "alpha")
+        Path(cwd).mkdir()
+        text = "We decided to keep Companion loopback only.\n\napi_key=sk-abcdefghijklmnopqrstuvwxyz\n"
+        denied = self.request("manage/extract", "POST",
+                              body=dict(text=text, project="alpha", cwd=cwd))
+        self.assertEqual(denied[0], 400)
+        preview = self.request("manage/extract", "POST", body=dict(
+            text=text, authorized=True, project="alpha", cwd=cwd, environment="mac"))
+        self.assertEqual(preview[0], 200)
+        self.assertEqual(preview[1]["written"], False)
+        self.assertEqual(len(preview[1]["candidates"]), 1)
+        self.assertTrue(preview[1]["filtered"])
+        self.assertEqual(self.request("manage/search?q=loopback&project=alpha&cwd=" + quote(cwd))[1]["results"], [])
+        self.assertEqual(self.request("manage/extract-confirm", "POST", body=dict(
+            confirm=True, authorized=True, candidates=preview[1]["candidates"],
+            project="alpha", cwd=cwd))[0], 401)
+        confirmed = self.request("manage/extract-confirm", "POST", Authorization=self.auth(),
+                                 body=dict(confirm=True, authorized=True,
+                                           candidates=preview[1]["candidates"],
+                                           project="alpha", cwd=cwd, environment="mac"))
+        self.assertEqual(confirmed[0], 200)
+        found = self.request("manage/search?q=loopback&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(len(found[1]["results"]), 1)
+
+    def test_ui_aliases_and_kind_names(self):
+        cwd = str(self.root / "alpha")
+        Path(cwd).mkdir()
+        written = self.request("memory/write", "POST", Authorization=self.auth(), body=dict(
+            kind="decision", text="alias write", project="alpha", cwd=cwd, share="project"))
+        self.assertEqual(written[0], 200)
+        self.assertEqual(written[1]["record"]["kind"], "project_decision")
+        found = self.request("memory/search?q=alias&project=alpha&cwd=" + quote(cwd) + "&kind=decision")
+        self.assertEqual(found[0], 200)
+        self.assertEqual(found[1]["results"][0]["text"], "alias write")
+        item = self.request("memory/item?id=" + written[1]["record"]["id"])
+        self.assertEqual(item[0], 200)
+        self.assertEqual(item[1]["record"]["text"], "alias write")
+        deleted = self.request("memory/delete", "POST", Authorization=self.auth(),
+                               body=dict(id=written[1]["record"]["id"]))
+        self.assertEqual(deleted[0], 200)
+        miss = self.request("memory/search?q=alias&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(miss[1]["results"], [])
+
+    def test_instruction_diff_stays_in_scope(self):
+        cwd = self.root / "proj"
+        cwd.mkdir()
+        (cwd / "AGENTS.md").write_text("Use tabs.\n")
+        secret = self.root / "secret.txt"
+        secret.write_text("do not read\n")
+        denied = self.request("manage/instructions/diff?cwd=" + quote(str(cwd))
+                              + "&left=" + quote(str(secret))
+                              + "&right=" + quote(str(cwd / "AGENTS.md")))
+        self.assertEqual(denied[0], 400)
+        preview = self.request("instructions/preview", "POST", body=dict(cwd=str(cwd)))
+        self.assertEqual(preview[0], 200)
+        self.assertTrue(preview[1]["sources"])
