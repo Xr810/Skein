@@ -5576,7 +5576,6 @@
   "61ec59d311a6d89f": "En file d’attente",
   "faafe7a671300409": "En cours",
   "38d6f9a6c39ef905": "En attente",
-  "e4e61dce3e545e64": "Inactif · peut reprendre",
   "3dd89098d00a2a94": "Terminé",
   "af243337a4545a6c": "Échec",
   "857c2e071f7d14c7": "Arrêté",
@@ -13803,5 +13802,7 @@
   "661420993bbd7259": "Corriger les retours Companion",
   "6f44a542f21681ef": "companion retours corriger confirmer jeton vérification d’écriture",
   "10b5c173c22df430": "Recommandations Companion",
-  "5dd04ab20629754d": "companion recommandations suggéré alternatives raisons réel distribution type de tâche"
+  "5dd04ab20629754d": "companion recommandations suggéré alternatives raisons réel distribution type de tâche",
+  "1118eaa912bbd284": "Inactif",
+  "8a33272f44619ec9": [["provider"], " est désactivé."]
 }

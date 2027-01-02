@@ -447,11 +447,13 @@ export function ProviderInstanceDetail({
           </p>
         ) : null}
 
-        {projectOverride && accountRows && !resolveProviderInstanceEnabled(instance) ? (
+        {!enabled || (projectOverride && !resolveProviderInstanceEnabled(instance)) ? (
           <Alert variant="info" role="note">
             <InfoIcon />
             <AlertDescription>
-              {gt`${{ provider: name }} is off for this environment. Turn it on there to install it or sign in.`}
+              {projectOverride && !resolveProviderInstanceEnabled(instance)
+                ? gt`${{ provider: name }} is off for this environment. Turn it on there to install it or sign in.`
+                : gt`${{ provider: name }} is off.`}
             </AlertDescription>
             <AlertAction>
               <ManagedControl reason={enableDenial}>
@@ -459,7 +461,13 @@ export function ProviderInstanceDetail({
                   size="xs"
                   variant="outline"
                   disabled={readOnly}
-                  onClick={() => void onUpdate(withProviderEnabled(instance, true))}
+                  onClick={() => {
+                    if (projectOverride && resolveProviderInstanceEnabled(instance)) {
+                      projectOverride.onChange(true);
+                      return;
+                    }
+                    void onUpdate(withProviderEnabled(instance, true));
+                  }}
                 >
                   {gt({ context: "verb, enables a provider" })`Turn on`}
                 </Button>

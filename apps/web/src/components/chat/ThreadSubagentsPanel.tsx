@@ -1,3 +1,4 @@
+import { findLatestTaskList } from "../../session-logic";
 import { isMainChatThread } from "@t3tools/client-runtime/operations/projects";
 import { MessageCircleMoreIcon, GlobeIcon, CheckIcon, HandIcon, CameraIcon } from "lucide-react";
 import { openProjectArtifact, type ProjectArtifact } from "../files/FilePreviewDialog";
@@ -34,6 +35,7 @@ import {
   discussionFiles,
   discussionFileHistory,
   projectDiscussionGroups,
+  projectTaskSection,
   discussionSections,
   type DiscussionSection,
   type ThreadSubagentOverviewRow,
@@ -512,6 +514,18 @@ function SubagentRowItem(props: {
       (subagent && subagent.prompt.trim().length > 0 ? promptTitle(subagent.prompt) : null) ??
       gt`Subagent`,
   );
+  const section = row.assignment && projectTaskSection(row);
+  const assignment = row.assignment;
+  const phase =
+    assignment && status === "completed" && !active
+      ? section === "review"
+        ? m(msg("Awaiting review"))
+        : section === "idle"
+          ? m(msg({ context: "worker status" })`Idle`)
+          : section === "completed" || section === "settled"
+            ? m(msg("Completed"))
+            : null
+      : null;
   const resumed = ctx.isOverview && subagent !== rawSubagent && childShell !== null;
   const metadataSelection = resumed
     ? childShell.modelSelection
@@ -720,6 +734,11 @@ function SubagentRowItem(props: {
               />
             ) : null}
             {openDot(childThreadId)}
+            {assignment ? (
+              <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+                {assignment.done}/{assignment.steps.length}
+              </span>
+            ) : null}
             {row.childCount > 0 ? (
               <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-muted-foreground">
                 <GitForkIcon aria-hidden className="size-3" />
@@ -729,12 +748,18 @@ function SubagentRowItem(props: {
           </>
         }
         trailing={
-          <SubagentRowTrailing
-            status={shownStatus}
-            active={active}
-            attention={attention}
-            timing={timing}
-          />
+          phase && !attention ? (
+            <span className={section === "review" ? "text-info" : "text-muted-foreground"}>
+              {phase}
+            </span>
+          ) : (
+            <SubagentRowTrailing
+              status={shownStatus}
+              active={active}
+              attention={attention}
+              timing={timing}
+            />
+          )
         }
         meta={
           modelLabel || workspace || preview || readOnly ? (
@@ -787,6 +812,8 @@ function SubagentRowItem(props: {
                 driver={driver}
                 elapsed={hasElapsed ? <AgentElapsed agent={timing} /> : null}
                 status={shownStatus}
+                phase={phase}
+                assignment={assignment}
                 result={subagent.result}
                 progress={subagent.progress}
                 parentThread={ctx.currentThread ?? undefined}
@@ -935,7 +962,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const labels = {
     attention: gt`Needs attention`,
     running: gt`In progress`,
-    idle: gt`Idle`,
+    idle: gt({ context: "worker status" })`Idle`,
     settled: gt`Resolved`,
     all: gt`All`,
   };
@@ -971,6 +998,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
 
   const currentThread = projection?.thread ?? currentShell?.source ?? null;
   const overview = deriveThreadSubagentsOverview({
+    steps: findLatestTaskList(projection)?.steps,
     currentThreadId: threadId,
     projection,
     shells: descendantShells,

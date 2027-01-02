@@ -5,6 +5,7 @@ import {
   canStopNativeSubagent,
   isOrchestrationV2WorkActive,
   type OrchestrationV2Subagent,
+  type OrchestrationV2PlanStep,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItemStatus,
@@ -13,6 +14,7 @@ import { copySorted } from "@t3tools/shared/Array";
 import { extractMarkdownLinkHrefs, resolveMarkdownFileLink } from "@t3tools/shared/markdownLinks";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 
+import { taskIdentity, workerIdentity } from "../projectPlan.ts";
 import { resolveLinkedThreadOpen } from "../linkedThread.ts";
 import { sideThreadKindOf } from "../sideThread.ts";
 import {
@@ -440,7 +442,72 @@ export function resolveOverviewSubagentStopTarget(input: {
   return null;
 }
 
+type TaskStep = Pick<OrchestrationV2PlanStep, "text" | "status">;
+
+type WorkerAssignment = {
+  done: number;
+  steps: { key: string; label: string; done: boolean }[];
+  review: boolean;
+};
+
+export function taskWorkers(steps: readonly TaskStep[], eligible: readonly Subagent[]) {
+  const byStep = new Map<string, { threadId: ThreadId; label: string }>();
+  const byThread = new Map<ThreadId, WorkerAssignment>();
+  if (!steps.length || !eligible.length) return { byStep, byThread };
+  // Follow-ups have new task IDs. A role links future steps, but never identifies a thread by itself.
+  const candidates = new Map<string, Set<ThreadId>>();
+  const local = eligible.filter(
+    (agent) => agent.origin === "app_owned" && !agent.workflow && !agent.remoteChild,
+  );
+  const latest = selectLatestSubagentsByChildThread(local);
+  for (const agent of local) {
+    const id = agent.childThreadId;
+    if (!id) continue;
+    const task = taskIdentity(agent.prompt) ?? taskIdentity(agent.title ?? "");
+    const role = task?.worker ?? workerIdentity(agent.title ?? "")?.key;
+    for (const key of [task?.key, role]) {
+      if (!key) continue;
+      const ids = candidates.get(key) ?? new Set<ThreadId>();
+      ids.add(id);
+      candidates.set(key, ids);
+    }
+  }
+  for (const step of steps) {
+    const task = taskIdentity(step.text);
+    if (!task) continue;
+    const ids = candidates.get(task.key) ?? (task.worker ? candidates.get(task.worker) : undefined);
+    if (!ids) continue;
+    const matches = [...ids];
+    const active = matches.filter((id) => isOrchestrationV2WorkActive(latest.get(id)!.status));
+    const threadId =
+      matches.length === 1
+        ? matches[0]
+        : !task.worker && active.length === 1
+          ? active[0]
+          : undefined;
+    if (!threadId) continue;
+    const agent = latest.get(threadId)!;
+    const title = agent.title ?? "";
+    const label =
+      workerIdentity(title)?.label ?? taskIdentity(title)?.label ?? (title || task.worker);
+    if (!label) continue;
+    byStep.set(task.key, { threadId, label });
+    const progress: WorkerAssignment = byThread.get(threadId) ?? {
+      done: 0,
+      steps: [],
+      review: false,
+    };
+    progress.steps.push({ key: task.key, label: task.label, done: step.status === "completed" });
+    if (step.status === "completed") progress.done++;
+    else if (step.status === "running" || taskIdentity(agent.prompt)?.key === task.key)
+      progress.review = true;
+    byThread.set(threadId, progress);
+  }
+  return { byStep, byThread };
+}
+
 export interface ThreadSubagentOverviewRow {
+  readonly assignment?: WorkerAssignment;
   readonly key: string;
   readonly depth: number;
   readonly parentThreadId: ThreadId;
@@ -564,7 +631,12 @@ export function projectTaskSection(row: ThreadSubagentOverviewRow): ProjectTaskS
     return "review";
   }
   if (status === "cancelled" || status === "interrupted") return "stopped";
+  if (status === "completed" && row.assignment) {
+    if (row.assignment.review) return "review";
+    if (row.assignment.done < row.assignment.steps.length) return "idle";
+  }
   if (childShell?.settledOverride === "settled") return "settled";
+  if (status === "completed" && row.assignment) return "completed";
   if (status === "idle") return row.rawSubagent?.parked ? "waiting" : "idle";
   return projectTaskDetail(row)?.trim() ? "completed" : "syncing";
 }
@@ -827,6 +899,7 @@ function resolveFocusSubagentRunId(
 }
 
 export function deriveThreadSubagentsOverview(input: {
+  readonly steps?: readonly TaskStep[] | undefined;
   readonly currentThreadId: ThreadId;
   readonly projection: Pick<Projection, "runs" | "subagents"> | null | undefined;
   readonly shells: ReadonlyArray<OrchestrationV2ThreadShell>;
@@ -1364,6 +1437,13 @@ export function deriveThreadSubagentsOverview(input: {
   const rows = flattenOverviewNodes(
     rootNodes.map(markWorkflowSubtreeActive).sort(compareOverviewNodes),
   );
+  if (input.steps?.length) {
+    const { byThread } = taskWorkers(input.steps, eligible);
+    for (const [index, row] of rows.entries()) {
+      const assignment = row.childThreadId && byThread.get(row.childThreadId);
+      if (assignment) rows[index] = { ...row, assignment };
+    }
+  }
 
   const statuses: OrchestrationV2TurnItemStatus[] = [];
   let totalCount = 0;

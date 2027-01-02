@@ -6054,7 +6054,6 @@
   "61ec59d311a6d89f": "W kolejce",
   "faafe7a671300409": "W toku",
   "38d6f9a6c39ef905": "Oczekiwanie",
-  "e4e61dce3e545e64": "Bezczynne · do wznowienia",
   "3dd89098d00a2a94": "Ukończone",
   "af243337a4545a6c": "Niepowodzenie",
   "857c2e071f7d14c7": "Zatrzymano",
@@ -14558,5 +14557,7 @@
   "661420993bbd7259": "Popraw opinie Companion",
   "6f44a542f21681ef": "companion opinie popraw potwierdź token sprawdzenie zapisu",
   "10b5c173c22df430": "Rekomendacje Companion",
-  "5dd04ab20629754d": "companion rekomendacje sugerowane alternatywy powody faktyczne przydział typ zadania"
+  "5dd04ab20629754d": "companion rekomendacje sugerowane alternatywy powody faktyczne przydział typ zadania",
+  "1118eaa912bbd284": "Bezczynne",
+  "8a33272f44619ec9": [["provider"], " jest wyłączony."]
 }

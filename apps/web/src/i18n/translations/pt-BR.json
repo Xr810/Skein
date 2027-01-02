@@ -5509,7 +5509,6 @@
   "61ec59d311a6d89f": "Na fila",
   "faafe7a671300409": "Executando",
   "38d6f9a6c39ef905": "Aguardando",
-  "e4e61dce3e545e64": "Ocioso · pode ser retomado",
   "3dd89098d00a2a94": "Concluído",
   "af243337a4545a6c": "Com falha",
   "857c2e071f7d14c7": "Parado",
@@ -13704,5 +13703,7 @@
   "661420993bbd7259": "Corrigir feedback do Companion",
   "6f44a542f21681ef": "companion feedback corrigir confirmar token verificação de gravação",
   "10b5c173c22df430": "Recomendações do Companion",
-  "5dd04ab20629754d": "companion recomendações sugerido alternativas motivos real despacho tipo de tarefa"
+  "5dd04ab20629754d": "companion recomendações sugerido alternativas motivos real despacho tipo de tarefa",
+  "1118eaa912bbd284": "Ocioso",
+  "8a33272f44619ec9": [["provider"], " está desativado."]
 }

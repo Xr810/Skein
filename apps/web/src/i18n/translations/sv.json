@@ -5303,7 +5303,6 @@
   "61ec59d311a6d89f": "I kö",
   "faafe7a671300409": "Körs",
   "38d6f9a6c39ef905": "Väntar",
-  "e4e61dce3e545e64": "Inaktiv · kan återupptas",
   "3dd89098d00a2a94": "Slutförd",
   "af243337a4545a6c": "Misslyckad",
   "857c2e071f7d14c7": "Stoppad",
@@ -13484,5 +13483,7 @@
   "661420993bbd7259": "Rätta Companion-feedback",
   "6f44a542f21681ef": "companion feedback rätta bekräfta token skrivkontroll",
   "10b5c173c22df430": "Companion-rekommendationer",
-  "5dd04ab20629754d": "companion rekommendationer föreslagen alternativ skäl faktisk tilldelning uppgiftstyp"
+  "5dd04ab20629754d": "companion rekommendationer föreslagen alternativ skäl faktisk tilldelning uppgiftstyp",
+  "1118eaa912bbd284": "Inaktiv",
+  "8a33272f44619ec9": [["provider"], " är av."]
 }

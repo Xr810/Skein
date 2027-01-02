@@ -5725,7 +5725,6 @@
   "61ec59d311a6d89f": "Eingereiht",
   "faafe7a671300409": "Läuft",
   "38d6f9a6c39ef905": "Wartet",
-  "e4e61dce3e545e64": "Inaktiv · fortsetzbar",
   "3dd89098d00a2a94": "Abgeschlossen",
   "af243337a4545a6c": "Fehlgeschlagen",
   "857c2e071f7d14c7": "Gestoppt",
@@ -13998,5 +13997,7 @@
   "661420993bbd7259": "Companion-Feedback korrigieren",
   "6f44a542f21681ef": "companion feedback korrigieren bestätigen token schreibprüfung",
   "10b5c173c22df430": "Companion-Empfehlungen",
-  "5dd04ab20629754d": "companion empfehlungen vorgeschlagen alternativen gründe tatsächlich verteilung aufgabentyp"
+  "5dd04ab20629754d": "companion empfehlungen vorgeschlagen alternativen gründe tatsächlich verteilung aufgabentyp",
+  "1118eaa912bbd284": "Inaktiv",
+  "8a33272f44619ec9": [["provider"], " ist aus."]
 }

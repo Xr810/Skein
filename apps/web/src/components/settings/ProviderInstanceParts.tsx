@@ -261,20 +261,29 @@ export function ProviderEnableControl({
       <ManagedControl
         reason={projectOverride?.denial ?? (switchedOn || mixed ? undefined : denial)}
       >
-        <Switch
-          checked={switchedOn}
-          mixed={mixed}
-          disabled={
-            isProviderSwitchFixed(instance.driver) ||
-            (projectOverride ? projectOverride.disabled : readOnly)
-          }
-          onCheckedChange={(checked) => {
-            const next = checked && denial === undefined;
-            if (projectOverride) projectOverride.onChange(next);
-            else void onUpdate(withProviderEnabled(instance, next));
-          }}
-          aria-label={gt`Enable ${{ provider: name }}`}
-        />
+        <span className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            {mixed
+              ? gt({ context: "values differ across targets" })`Mixed`
+              : switchedOn
+                ? gt({ context: "setting state" })`On`
+                : gt({ context: "setting state" })`Off`}
+          </span>
+          <Switch
+            checked={switchedOn}
+            mixed={mixed}
+            disabled={
+              isProviderSwitchFixed(instance.driver) ||
+              (projectOverride ? projectOverride.disabled : readOnly)
+            }
+            onCheckedChange={(checked) => {
+              const next = checked && denial === undefined;
+              if (projectOverride) projectOverride.onChange(next);
+              else void onUpdate(withProviderEnabled(instance, next));
+            }}
+            aria-label={gt`Enable ${{ provider: name }}`}
+          />
+        </span>
       </ManagedControl>
     </span>
   );
