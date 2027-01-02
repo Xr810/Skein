@@ -39,6 +39,14 @@ class TemporaryHome(unittest.TestCase):
         return context.start()
 
 
+class Save(TemporaryHome):
+    def test_creates_missing_home(self):
+        self.home.rmdir()
+        companion.save(self.home / "token", b"secret")
+        self.assertEqual((self.home / "token").read_bytes(), b"secret")
+        self.assertTrue(self.home.is_dir())
+
+
 class Lifecycle(TemporaryHome):
     def test_reconcile(self):
         spawned = Mock(side_effect=lambda *a, **kw: Mock(**{

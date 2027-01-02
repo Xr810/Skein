@@ -110,6 +110,7 @@ ROUTE_ALIASES = {
 
 
 def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         file.write(data)
     os.replace(file.name, path)
