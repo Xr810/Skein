@@ -341,7 +341,7 @@ export function parseCompanionFeedbackList(value: unknown): CompanionFeedbackIte
   );
 }
 
-export function parseCompanionRecommendationItem(
+function parseCompanionRecommendationItem(
   value: unknown,
   index = 0,
 ): CompanionRecommendationItem | null {

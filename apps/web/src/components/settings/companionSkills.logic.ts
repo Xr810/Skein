@@ -96,7 +96,7 @@ function readArrayField(value: unknown, keys: readonly string[]): unknown[] | nu
   return null;
 }
 
-export function parseCompanionSkillAction(value: unknown): CompanionSkillAction | null {
+function parseCompanionSkillAction(value: unknown): CompanionSkillAction | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
   return COMPANION_SKILL_ACTIONS.find((action) => action === normalized) ?? null;
