@@ -89,6 +89,15 @@ describe("searchSettings", () => {
     expect(searchSettings("companion skills")[0]).toMatchObject({
       to: "/settings/companion",
     });
+    expect(searchSettings("companion benchmarks")[0]).toMatchObject({
+      to: "/settings/companion",
+    });
+    expect(searchSettings("companion feedback")[0]).toMatchObject({
+      to: "/settings/companion",
+    });
+    expect(searchSettings("companion recommendations")[0]).toMatchObject({
+      to: "/settings/companion",
+    });
   });
 
   it("finds settings by the section heading they sit under", () => {

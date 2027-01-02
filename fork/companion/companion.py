@@ -1,4 +1,4 @@
-"""Loopback-only P25–P28 HTTP worker. The watcher owns its lifetime."""
+"""Loopback-only P25–P29 HTTP worker. The watcher owns its lifetime."""
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -12,6 +12,7 @@ import tempfile
 import threading
 from urllib.parse import parse_qs, urlparse
 
+import evals
 import extract
 import importer
 import instructions
@@ -47,6 +48,14 @@ READ_ROUTES = {
     ("GET", "/v1/skills"),
     ("GET", "/v1/skills/item"),
     ("POST", "/v1/skills/preview"),
+    ("GET", "/v1/manage/benchmarks"),
+    ("GET", "/v1/manage/feedback"),
+    ("GET", "/v1/manage/recommendations"),
+    ("POST", "/v1/manage/benchmarks/import-preview"),
+    ("GET", "/v1/benchmarks"),
+    ("GET", "/v1/feedback"),
+    ("GET", "/v1/recommendations"),
+    ("POST", "/v1/benchmarks/import-preview"),
 }
 WRITE_ROUTES = {
     ("POST", "/v1/restart"),
@@ -65,6 +74,14 @@ WRITE_ROUTES = {
     ("POST", "/v1/instructions/write"),
     ("POST", "/v1/manage/skills/apply"),
     ("POST", "/v1/skills/apply"),
+    ("POST", "/v1/manage/benchmarks/import"),
+    ("POST", "/v1/manage/feedback"),
+    ("POST", "/v1/manage/feedback/correct"),
+    ("POST", "/v1/manage/recommendations"),
+    ("POST", "/v1/benchmarks/import"),
+    ("POST", "/v1/feedback"),
+    ("POST", "/v1/feedback/correct"),
+    ("POST", "/v1/recommendations"),
 }
 ROUTE_ALIASES = {
     ("GET", "/v1/memory/search"): ("GET", "/v1/manage/search"),
@@ -81,6 +98,14 @@ ROUTE_ALIASES = {
     ("GET", "/v1/skills/item"): ("GET", "/v1/manage/skills/get"),
     ("POST", "/v1/skills/preview"): ("POST", "/v1/manage/skills/preview"),
     ("POST", "/v1/skills/apply"): ("POST", "/v1/manage/skills/apply"),
+    ("GET", "/v1/benchmarks"): ("GET", "/v1/manage/benchmarks"),
+    ("GET", "/v1/feedback"): ("GET", "/v1/manage/feedback"),
+    ("GET", "/v1/recommendations"): ("GET", "/v1/manage/recommendations"),
+    ("POST", "/v1/benchmarks/import-preview"): ("POST", "/v1/manage/benchmarks/import-preview"),
+    ("POST", "/v1/benchmarks/import"): ("POST", "/v1/manage/benchmarks/import"),
+    ("POST", "/v1/feedback"): ("POST", "/v1/manage/feedback"),
+    ("POST", "/v1/feedback/correct"): ("POST", "/v1/manage/feedback/correct"),
+    ("POST", "/v1/recommendations"): ("POST", "/v1/manage/recommendations"),
 }
 
 
@@ -389,6 +414,71 @@ class Handler(BaseHTTPRequestHandler):
                                     body.get("path"), scope["cwd"] or body.get("cwd"),
                                     scope["project"] or body.get("project"),
                                     body.get("harness"), body.get("scope"), body.get("target"))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("GET", "/v1/manage/benchmarks"):
+            try:
+                data = evals.list_benchmarks(first(query, "taskType") or first(query, "category"))
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("GET", "/v1/manage/feedback"):
+            try:
+                data = evals.list_feedback(first(query, "task") or first(query, "taskType"))
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("GET", "/v1/manage/recommendations"):
+            try:
+                data = evals.recommendations(
+                    first(query, "taskType") or first(query, "category"),
+                    first(query, "difficulty") or "normal",
+                    None, first(query, "fixedKey"),
+                    first(query, "manualKey") if first(query, "manualKey") is not None else None)
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/benchmarks/import-preview"):
+            try:
+                body = self.read_json()
+                data = evals.preview_benchmarks(body.get("items"), body.get("path"))
+                data["ok"] = True
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/benchmarks/import"):
+            try:
+                body = self.read_json()
+                if body.get("confirm") is not True:
+                    raise ValueError("benchmark import requires confirm")
+                data = evals.import_benchmarks(body.get("confirm"), body.get("items"),
+                                               body.get("path"), body.get("ids"))
+                data["ok"] = True
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/feedback"):
+            try:
+                body = self.read_json()
+                if body.get("confirm") is not True:
+                    raise ValueError("feedback record requires confirm")
+                if body.get("fromHome") is True:
+                    data = evals.import_feedback_home(body.get("confirm"))
+                else:
+                    data = evals.record_feedback(body.get("confirm"), body)
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+        elif route == ("POST", "/v1/manage/feedback/correct"):
+            try:
+                body = self.read_json()
+                if body.get("confirm") is not True:
+                    raise ValueError("feedback correction requires confirm")
+                data = evals.correct_feedback(body.get("confirm"), body.get("id"), body)
+            except (ValueError, json.JSONDecodeError) as error:
+                message = str(error)
+                code = 404 if message == "feedback not found" else 400
+                return self.reply(code, {"ok": False, "error": message}, origin)
+        elif route == ("POST", "/v1/manage/recommendations"):
+            try:
+                body = self.read_json()
+                if body.get("confirm") is not True:
+                    raise ValueError("recommendation record requires confirm")
+                data = evals.record_recommendation(body.get("confirm"), body)
             except (ValueError, json.JSONDecodeError) as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
         elif route == ("POST", "/v1/manage/instructions/write"):

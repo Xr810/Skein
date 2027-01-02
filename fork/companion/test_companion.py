@@ -118,6 +118,8 @@ class Lifecycle(TemporaryHome):
         self.assertTrue((root / "instructions.py").exists())
         self.assertTrue((root / "extract.py").exists())
         self.assertTrue((root / "skills.py").exists())
+        self.assertTrue((root / "evals.py").exists())
+        self.assertTrue((root / "recommend.py").exists())
         (root / "project").touch()
         with patch("sys.argv", ["install.py", "uninstall"]):
             install.main()
@@ -295,7 +297,11 @@ class MCP(TemporaryHome):
             "companion_import_undo", "companion_instructions", "companion_instructions_diff",
             "companion_instructions_write", "companion_extract", "companion_extract_confirm",
             "companion_undo", "companion_skills", "companion_skill_get",
-            "companion_skill_preview", "companion_skill_apply"])
+            "companion_skill_preview", "companion_skill_apply",
+            "companion_benchmarks", "companion_benchmark_import_preview",
+            "companion_benchmark_import", "companion_feedback",
+            "companion_feedback_record", "companion_feedback_correct",
+            "companion_recommendations", "companion_recommendation_record"])
 
     def test_mcp_search_and_write_permission(self):
         cwd = str(self.root)
@@ -682,3 +688,166 @@ class Skills(CompanionServer):
         self.assertEqual(enabled[0], 200)
         settings = json.loads((userdata / "settings.json").read_text())
         self.assertNotIn("review", [name.lower() for name in settings["disabledSkills"]])
+
+
+class Evals(CompanionServer):
+    def auth(self):
+        return "Bearer " + self.server.token
+
+    def sample(self, **extra):
+        item = dict(key="model-a", category="code", source="suite", version="1",
+                    date="2026-12-20", conditions="same", score=80)
+        item.update(extra)
+        return item
+
+    def test_import_dedupe_and_unknown_fields(self):
+        home_file = self.home / "benchmarks.json"
+        home_file.write_text(json.dumps(dict(benchmarks=[
+            self.sample(),
+            dict(key="model-b", category="code", source="suite", version="1",
+                 date="2026-12-20", conditions="same"),
+        ])))
+        preview = self.request("benchmarks/import-preview", "POST", body=dict(items=[
+            self.sample(),
+            self.sample(score=81),
+        ]))
+        self.assertEqual(preview[0], 200)
+        self.assertEqual(preview[1]["written"], False)
+        self.assertEqual(len(preview[1]["candidates"]), 2)
+        self.assertEqual(preview[1]["items"], preview[1]["candidates"])
+        self.assertGreaterEqual(len(preview[1]["duplicates"]), 1)
+        missing = next(item for item in preview[1]["candidates"] if item["key"] == "model-b")
+        self.assertEqual(missing["score"], "unknown")
+        self.assertEqual(missing["priceUsd"], "unknown")
+        self.assertEqual(missing["version"], "1")
+        self.assertEqual(missing["date"], "2026-12-20")
+        outside = self.root / "outside.json"
+        outside.write_text(json.dumps([self.sample(key="model-c")]))
+        denied_path = self.request("benchmarks/import-preview", "POST",
+                                   body=dict(path=str(outside)))
+        self.assertEqual(denied_path[0], 400)
+        self.assertEqual(self.request("benchmarks/import", "POST",
+                                      body=dict(confirm=True, items=[self.sample()]))[0], 401)
+        imported = self.request("benchmarks/import", "POST", Authorization=self.auth(),
+                                body=dict(confirm=True))
+        self.assertEqual(imported[0], 200)
+        self.assertEqual(len(imported[1]["imported"]), 2)
+        self.assertTrue(home_file.exists())
+        again = self.request("benchmarks/import-preview", "POST", body=dict(items=[self.sample()]))
+        self.assertEqual(again[1]["candidates"], [])
+        self.assertTrue(again[1]["duplicates"])
+        listed = self.request("benchmarks")
+        self.assertEqual(listed[0], 200)
+        self.assertEqual(listed[1]["count"], 2)
+        unknown = next(item for item in listed[1]["benchmarks"] if item["key"] == "model-b")
+        self.assertEqual(unknown["score"], "unknown")
+        self.assertEqual(unknown["conditions"], "same")
+        managed = self.request("manage/benchmarks?taskType=code")
+        self.assertEqual(managed[0], 200)
+        self.assertEqual(managed[1]["count"], 2)
+
+    def test_feedback_aggregation_and_correction(self):
+        first = self.request("feedback", "POST", Authorization=self.auth(), body=dict(
+            confirm=True, task="task-1", taskType="code", key="model-a",
+            success=True, rework=False, feedback="looks good", duration=12, usage=3))
+        self.assertEqual(first[0], 200)
+        second = self.request("feedback", "POST", Authorization=self.auth(), body=dict(
+            confirm=True, task="task-1", taskType="code", key="model-a",
+            completed=False, rework=True))
+        self.assertEqual(second[0], 200)
+        listed = self.request("feedback?task=task-1")
+        self.assertEqual(listed[0], 200)
+        self.assertEqual(listed[1]["count"], 2)
+        self.assertEqual(listed[1]["summary"]["completed"], 1)
+        self.assertEqual(listed[1]["summary"]["rework"], 1)
+        self.assertEqual(listed[1]["summary"]["time"], 12)
+        missing = next(item for item in listed[1]["records"] if item["rework"] is True)
+        self.assertEqual(missing["feedback"], "unknown")
+        self.assertEqual(missing["usage"], "unknown")
+        self.assertEqual(missing["duration"], "unknown")
+        record_id = missing["id"]
+        self.assertEqual(self.request("feedback/correct", "POST", body=dict(
+            confirm=True, id=record_id, rework=False, success=True))[0], 401)
+        denied = self.request("feedback/correct", "POST", Authorization=self.auth(),
+                              body=dict(id=record_id, rework=False, success=True))
+        self.assertEqual(denied[0], 400)
+        corrected = self.request("feedback/correct", "POST", Authorization=self.auth(),
+                                 body=dict(confirm=True, id=record_id, rework=False,
+                                           success=True, feedback="fixed after review",
+                                           duration=9, usage=2))
+        self.assertEqual(corrected[0], 200)
+        self.assertEqual(corrected[1]["record"]["rework"], False)
+        self.assertEqual(corrected[1]["record"]["success"], True)
+        self.assertEqual(corrected[1]["record"]["corrected"], True)
+        after = self.request("feedback?task=task-1")
+        self.assertEqual(after[1]["summary"]["completed"], 2)
+        self.assertEqual(after[1]["summary"]["rework"], 0)
+        self.assertEqual(after[1]["summary"]["usage"], 2.5)
+
+    def test_recommendations_record_choice_without_dispatch(self):
+        imported = self.request("benchmarks/import", "POST", Authorization=self.auth(), body=dict(
+            confirm=True, items=[
+                self.sample(key="model-a", score=10, priceUsd=2),
+                self.sample(key="model-b", score=90, priceUsd=4),
+            ]))
+        self.assertEqual(imported[0], 200)
+        self.assertEqual(self.request("feedback", "POST", Authorization=self.auth(), body=dict(
+            confirm=True, task="task-a", taskType="code", key="model-a",
+            success=True, rework=True, duration=20, usage=8))[0], 200)
+        self.assertEqual(self.request("feedback", "POST", Authorization=self.auth(), body=dict(
+            confirm=True, task="task-b", taskType="code", key="model-b",
+            success=True, rework=False, duration=10, usage=4))[0], 200)
+        suggested = self.request("recommendations?taskType=code&difficulty=hard")
+        self.assertEqual(suggested[0], 200)
+        self.assertEqual(suggested[1]["suggested"], "model-b")
+        self.assertIn("model-a", suggested[1]["alternatives"])
+        self.assertIn("benchmark", suggested[1]["reasons"])
+        self.assertEqual(suggested[1]["actualChoice"], "unknown")
+        self.assertEqual(suggested[1]["dispatchChanged"], False)
+        self.assertEqual(self.request("recommendations", "POST", body=dict(
+            confirm=True, taskType="code", actualChoice="model-a"))[0], 401)
+        recorded = self.request("recommendations", "POST", Authorization=self.auth(), body=dict(
+            confirm=True, taskType="code", difficulty="hard", actualChoice="model-a"))
+        self.assertEqual(recorded[0], 200)
+        self.assertEqual(recorded[1]["record"]["suggested"], "model-b")
+        self.assertEqual(recorded[1]["record"]["actualChoice"], "model-a")
+        self.assertEqual(recorded[1]["record"]["dispatchChanged"], False)
+        again = self.request("recommendations?taskType=code")
+        self.assertEqual(again[1]["actualChoice"], "model-a")
+        self.assertEqual(again[1]["dispatchChanged"], False)
+        compared = {item["model"]: item for item in again[1]["comparison"]}
+        self.assertEqual(compared["model-a"]["successRate"], 1)
+        self.assertEqual(compared["model-a"]["rework"], 1)
+        self.assertEqual(compared["model-a"]["time"], 20)
+        self.assertEqual(compared["model-a"]["usage"], 8)
+        self.assertEqual(compared["model-b"]["rework"], 0)
+        self.assertEqual(compared["model-b"]["time"], 10)
+        self.assertEqual(compared["model-b"]["usage"], 4)
+        unknown = self.request("feedback", "POST", Authorization=self.auth(), body=dict(
+            confirm=True, task="task-c", taskType="code", key="model-a"))
+        self.assertEqual(unknown[0], 200)
+        after_unknown = self.request("recommendations?taskType=code")
+        compared_unknown = {item["model"]: item for item in after_unknown[1]["comparison"]}
+        self.assertEqual(compared_unknown["model-a"]["samples"], 2)
+        self.assertEqual(compared_unknown["model-a"]["successRate"], 1)
+
+    def test_write_auth(self):
+        self.assertEqual(self.request("benchmarks")[0], 200)
+        self.assertEqual(self.request("feedback")[0], 200)
+        self.assertEqual(self.request("recommendations?taskType=code")[0], 200)
+        self.assertEqual(self.request("benchmarks/import-preview", "POST", body={})[0], 200)
+        self.assertEqual(self.request("benchmarks/import", "POST",
+                                      body=dict(confirm=True))[0], 401)
+        self.assertEqual(self.request("feedback", "POST",
+                                      body=dict(confirm=True, task="t"))[0], 401)
+        self.assertEqual(self.request("feedback/correct", "POST",
+                                      body=dict(confirm=True, id="missing"))[0], 401)
+        self.assertEqual(self.request("recommendations", "POST",
+                                      body=dict(confirm=True, taskType="code"))[0], 401)
+        self.assertEqual(self.request("manage/benchmarks/import", "POST",
+                                      body=dict(confirm=True))[0], 401)
+        unconfirmed = self.request("benchmarks/import", "POST", Authorization=self.auth(),
+                                   body=dict(items=[self.sample()]))
+        self.assertEqual(unconfirmed[0], 400)
+        listed = self.request("benchmarks")
+        self.assertEqual(listed[1]["count"], 0)

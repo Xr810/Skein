@@ -16,7 +16,8 @@ ROOT = Path.home() / "Developer/Skein-Companion"
 PLIST = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 MARKER = ".skein-companion"
 FILES = ("companion.py", "watcher.py", "install.py", "mcp.py", "store.py",
-         "importer.py", "instructions.py", "extract.py", "skills.py")
+         "importer.py", "instructions.py", "extract.py", "skills.py",
+         "evals.py", "recommend.py")
 
 
 def launch(*args, check=True):

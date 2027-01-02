@@ -23,8 +23,11 @@ import {
   type CompanionView,
   type CompanionWriteCheckResult,
 } from "./companionSettings.logic";
+import { CompanionBenchmarksSection } from "./CompanionBenchmarksSection";
+import { CompanionFeedbackSection } from "./CompanionFeedbackSection";
 import { CompanionInstructionsSection } from "./CompanionInstructionsSection";
 import { CompanionMemorySection } from "./CompanionMemorySection";
+import { CompanionRecommendationsSection } from "./CompanionRecommendationsSection";
 import { CompanionSkillsSection } from "./CompanionSkillsSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -497,6 +500,9 @@ export function CompanionSettingsPanel() {
       <CompanionMemorySection extrasReady={extrasReady} />
       <CompanionInstructionsSection extrasReady={extrasReady} />
       <CompanionSkillsSection extrasReady={extrasReady} />
+      <CompanionBenchmarksSection extrasReady={extrasReady} />
+      <CompanionFeedbackSection extrasReady={extrasReady} />
+      <CompanionRecommendationsSection extrasReady={extrasReady} />
 
       <SettingsSection
         id="companion-recovery"

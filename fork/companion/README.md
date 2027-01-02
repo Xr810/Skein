@@ -1,4 +1,4 @@
-# Skein Companion (P25/P26/P27/P28)
+# Skein Companion (P25/P26/P27/P28/P29)
 
 Run from the checkout on macOS with Command Line Tools installed.
 
@@ -44,6 +44,10 @@ local command clients). They do not require a token:
 - `GET /v1/manage/skills?cwd=&project=`
 - `GET /v1/manage/skills/get?id=&cwd=&project=`
 - `POST /v1/manage/skills/preview` with `{action, id?, path?, cwd?, project?, harness?, scope?, target?}`
+- `GET /v1/manage/benchmarks?taskType=`
+- `GET /v1/manage/feedback?task=`
+- `GET /v1/manage/recommendations?taskType=`
+- `POST /v1/manage/benchmarks/import-preview` with optional `{items, path}`
 
 Write routes require `Authorization: Bearer` with the session token or the
 token file at `~/Library/Application Support/Skein Companion/token`:
@@ -58,6 +62,10 @@ token file at `~/Library/Application Support/Skein Companion/token`:
 - `POST /v1/manage/extract-confirm` with `{confirm:true, authorized:true, candidates}`
 - `POST /v1/manage/instructions/write` with `{confirm:true, cwd, path, content}`
 - `POST /v1/manage/skills/apply` with `{action, confirm:true, id?, path?, cwd?, project?, harness?, scope?, target?}`
+- `POST /v1/manage/benchmarks/import` with `{confirm:true, items?, path?, ids?}`
+- `POST /v1/manage/feedback` with `{confirm:true, ...fields}` or `{confirm:true, items}`
+- `POST /v1/manage/feedback/correct` with `{confirm:true, id, ...fields}`
+- `POST /v1/manage/recommendations` with `{confirm:true, taskType, actualChoice?, ...}`
 
 The settings page also accepts these aliases: `GET /v1/memory/search`,
 `GET /v1/memory/item`, `POST /v1/memory/write`, `POST /v1/memory/delete`,
@@ -74,6 +82,15 @@ values are `unknown`. Disable and enable reuse T3 `disabledSkills` and
 project overrides in `settings.json`. Writes preview target paths and
 same-name conflicts first, keep user modifications, and removing a shared
 copy does not delete the original.
+P29 aliases: `GET /v1/benchmarks`, `GET /v1/feedback?task=`,
+`GET /v1/recommendations?taskType=`, `POST /v1/benchmarks/import-preview`,
+`POST /v1/benchmarks/import`, and `POST /v1/feedback/correct`.
+Benchmarks import only from caller-supplied items or readable files already in
+Companion home. Version and date are kept. Repeats are deduplicated. Missing
+fields stay `unknown`. Feedback is aggregated by task, with a confirmed manual
+correction path. Recommendations reuse P20 rules and record the suggested
+model, alternatives, reasons, and the user's actual choice. This stage does
+not change dispatch.
 
 Search refuses a caller project/cwd/environment that does not match the
 requested scope. Shared memory lives in `memory.json` under Companion home.
@@ -96,11 +113,15 @@ python3 -B ~/Developer/Skein-Companion/mcp.py
 Read tools: `companion_status`, `companion_search`, `companion_get`,
 `companion_import_preview`, `companion_instructions`,
 `companion_instructions_diff`, `companion_extract`, `companion_skills`,
-`companion_skill_get`, `companion_skill_preview`.
+`companion_skill_get`, `companion_skill_preview`, `companion_benchmarks`,
+`companion_benchmark_import_preview`, `companion_feedback`,
+`companion_recommendations`.
 
 Write tools need the local write token: `companion_write`, `companion_delete`,
 `companion_import`, `companion_import_undo`, `companion_instructions_write`,
-`companion_extract_confirm`, `companion_undo`, `companion_skill_apply`.
+`companion_extract_confirm`, `companion_undo`, `companion_skill_apply`,
+`companion_benchmark_import`, `companion_feedback_record`,
+`companion_feedback_correct`, `companion_recommendation_record`.
 
 MCP caller scope comes from `SKEIN_COMPANION_ENVIRONMENT`,
 `SKEIN_COMPANION_PROJECT`, and `SKEIN_COMPANION_CWD` or the process cwd.

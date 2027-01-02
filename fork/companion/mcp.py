@@ -183,6 +183,102 @@ TOOLS = (
                           required=["action", "confirm"],
                           additionalProperties=False),
          annotations=dict(readOnlyHint=False, destructiveHint=True)),
+    dict(name="companion_benchmarks",
+         description="List imported benchmarks. Missing fields stay unknown. Does not require write permission.",
+         inputSchema=dict(type="object",
+                          properties=dict(taskType=dict(type="string"),
+                                          category=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_benchmark_import_preview",
+         description="Preview benchmark import from Companion home or supplied items. Does not write.",
+         inputSchema=dict(type="object",
+                          properties=dict(items=dict(type="array"),
+                                          path=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_benchmark_import",
+         description="Import previewed benchmarks after confirmation. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(confirm=dict(type="boolean"),
+                                          items=dict(type="array"),
+                                          path=dict(type="string"),
+                                          ids=dict(type="array")),
+                          required=["confirm"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=False)),
+    dict(name="companion_feedback",
+         description="Aggregate completion, rework, and user feedback by task. Missing fields stay unknown.",
+         inputSchema=dict(type="object",
+                          properties=dict(task=dict(type="string"),
+                                          taskType=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_feedback_record",
+         description="Record task completion, rework, and user feedback after confirmation. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(confirm=dict(type="boolean"),
+                                          task=dict(type="string"),
+                                          taskType=dict(type="string"),
+                                          key=dict(type="string"),
+                                          model=dict(type="string"),
+                                          success=dict(type="boolean"),
+                                          completed=dict(type="boolean"),
+                                          rework=dict(type="boolean"),
+                                          feedback=dict(type="string"),
+                                          duration=dict(type="number"),
+                                          time=dict(type="number"),
+                                          usage=dict(type="number"),
+                                          costUsd=dict(type="number"),
+                                          items=dict(type="array"),
+                                          fromHome=dict(type="boolean")),
+                          required=["confirm"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=False)),
+    dict(name="companion_feedback_correct",
+         description="Manually correct a stored feedback record after confirmation. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(confirm=dict(type="boolean"),
+                                          id=dict(type="string"),
+                                          task=dict(type="string"),
+                                          taskType=dict(type="string"),
+                                          key=dict(type="string"),
+                                          model=dict(type="string"),
+                                          success=dict(type="boolean"),
+                                          completed=dict(type="boolean"),
+                                          rework=dict(type="boolean"),
+                                          feedback=dict(type="string"),
+                                          duration=dict(type="number"),
+                                          time=dict(type="number"),
+                                          usage=dict(type="number"),
+                                          costUsd=dict(type="number")),
+                          required=["confirm", "id"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=False)),
+    dict(name="companion_recommendations",
+         description="Read P20 model recommendations and recorded choices. Does not change dispatch.",
+         inputSchema=dict(type="object",
+                          properties=dict(taskType=dict(type="string"),
+                                          category=dict(type="string"),
+                                          difficulty=dict(type="string"),
+                                          fixedKey=dict(type="string"),
+                                          manualKey=dict(type="string")),
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
+    dict(name="companion_recommendation_record",
+         description="Record a suggested model, alternatives, reasons, and the user's actual choice. Does not change dispatch. Requires the local write token.",
+         inputSchema=dict(type="object",
+                          properties=dict(confirm=dict(type="boolean"),
+                                          taskType=dict(type="string"),
+                                          category=dict(type="string"),
+                                          difficulty=dict(type="string"),
+                                          actualChoice=dict(type="string"),
+                                          models=dict(type="array"),
+                                          fixedKey=dict(type="string"),
+                                          manualKey=dict(type="string")),
+                          required=["confirm"],
+                          additionalProperties=False),
+         annotations=dict(readOnlyHint=False, destructiveHint=False)),
 )
 
 
@@ -340,6 +436,41 @@ def call_tool(name, arguments):
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     if name == "companion_skill_apply":
         status, payload = http("POST", "/v1/manage/skills/apply", scoped_body(arguments), write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_benchmarks":
+        query = urlencode({key: value for key, value in dict(
+            taskType=arguments.get("taskType") or arguments.get("category")).items()
+                           if value not in (None, "")})
+        status, payload = http("GET", "/v1/manage/benchmarks" + (("?" + query) if query else ""))
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_benchmark_import_preview":
+        status, payload = http("POST", "/v1/manage/benchmarks/import-preview", arguments)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_benchmark_import":
+        status, payload = http("POST", "/v1/manage/benchmarks/import", arguments, write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_feedback":
+        query = urlencode({key: value for key, value in dict(
+            task=arguments.get("task") or arguments.get("taskType")).items()
+                           if value not in (None, "")})
+        status, payload = http("GET", "/v1/manage/feedback" + (("?" + query) if query else ""))
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_feedback_record":
+        status, payload = http("POST", "/v1/manage/feedback", arguments, write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_feedback_correct":
+        status, payload = http("POST", "/v1/manage/feedback/correct", arguments, write=True)
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_recommendations":
+        query = urlencode({key: value for key, value in dict(
+            taskType=arguments.get("taskType") or arguments.get("category"),
+            difficulty=arguments.get("difficulty"),
+            fixedKey=arguments.get("fixedKey"),
+            manualKey=arguments.get("manualKey")).items() if value not in (None, "")})
+        status, payload = http("GET", "/v1/manage/recommendations" + (("?" + query) if query else ""))
+        return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
+    if name == "companion_recommendation_record":
+        status, payload = http("POST", "/v1/manage/recommendations", arguments, write=True)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     raise KeyError(name)
 

@@ -1912,6 +1912,38 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/companion",
     searchTerms: [msg("companion skills preview conflict target path confirm apply")],
   },
+  {
+    id: "companion-benchmarks",
+    title: msg("Companion benchmarks"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion benchmarks version date completion rework usage import")],
+  },
+  {
+    id: "companion-benchmarks-import",
+    title: msg("Import Companion benchmarks"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion benchmarks preview import confirm duplicate")],
+  },
+  {
+    id: "companion-feedback",
+    title: msg("Companion feedback"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion feedback task completion rework usage comment")],
+  },
+  {
+    id: "companion-feedback-correct",
+    title: msg("Correct Companion feedback"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion feedback correct confirm token write check")],
+  },
+  {
+    id: "companion-recommendations",
+    title: msg("Companion recommendations"),
+    to: "/settings/companion",
+    searchTerms: [
+      msg("companion recommendations suggested alternatives reasons actual dispatch task type"),
+    ],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
