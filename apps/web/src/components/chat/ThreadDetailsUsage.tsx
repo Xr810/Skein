@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -183,9 +182,10 @@ export function ThreadDetailsUsage({
       scopeProjectRef(environmentId, projectId),
     ]),
   );
+  // A quota-blocked worker can stay in "starting" without ever opening a provider turn.
   const activeIds = new Set(
     threads
-      .filter((thread) => threadRuntimeIsActive(thread.runtime))
+      .filter((thread) => thread.runtime?.status === "running")
       .map((thread) => thread.providerInstanceId),
   );
   const activeDrivers = new Set(
