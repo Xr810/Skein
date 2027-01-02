@@ -72,6 +72,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  ChartSplineIcon,
   GiftIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -2176,6 +2177,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:insights",
+    searchTerms: ["insights", "usage", "history", "review", "recap", "stats", "wrapped"],
+    title: gt`Open insights`,
+    icon: <ChartSplineIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/insights" });
     },
   });
 

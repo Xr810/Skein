@@ -2723,14 +2723,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-      if (item.command === "wrapped") {
+      if (item.command === "wrapped" || item.command === "insights") {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
           focusEditorAfterReplace: false,
         });
         if (applied) {
           setComposerHighlightedItemId(null);
-          void navigate({ to: "/wrapped" });
+          void navigate({ to: item.command === "wrapped" ? "/wrapped" : "/insights" });
         }
         return;
       }

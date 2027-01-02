@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./insights": "./src/insights.ts",
+    "./insight-stats": "./src/insightStats.ts",
+    "./insight-review": "./src/insightReview.ts",
+    "./state/insight-history": "./src/state/insightHistory.ts",
     "./project-models": "./src/projectModels.ts",
     "./thread-message-jump": "./src/threadMessageJump.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",
