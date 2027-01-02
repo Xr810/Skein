@@ -41,6 +41,58 @@ function entry(id: string, age: number, usedPercent: number) {
 }
 
 describe("project model routing", () => {
+  it("expires the entire model reading at the first applicable reset until a fresh probe", () => {
+    const iso = (minutes: number) =>
+      DateTime.formatIso(DateTime.makeUnsafe(now + minutes * 60_000));
+    const catalog = (minute: number, usedPercent: number, checked = 0) => {
+      const provider = entry("a", -checked, usedPercent);
+      const session = {
+        id: "five_hour",
+        kind: "session",
+        label: "Session",
+        usedPercent,
+        modelIds: ["one"],
+        resetsAt: iso(checked + 1),
+      } as const;
+      const snapshot: ServerProvider = {
+        ...provider.snapshot,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        usageLimits: {
+          checkedAt: iso(checked),
+          windows: [
+            { id: "seven_day", kind: "weekly", label: "Week", usedPercent: 20, resetsAt: iso(60) },
+            session,
+            { ...session, id: "other", providerIds: ["elsewhere"], resetsAt: iso(-1) },
+            { ...session, id: "monthly_spend", resetsAt: iso(-1) },
+          ],
+        },
+      };
+      return projectModelCatalog(
+        environmentId,
+        [{ ...provider, snapshot }],
+        [],
+        [],
+        now + minute * 60_000,
+      );
+    };
+
+    expect(catalog(0, 100).map((m) => m.model)).toEqual(["two"]);
+    expect(catalog(0, 5)[0]?.usage).toMatchObject({ remainingPercent: 80, resetsAt: iso(1) });
+    expect(catalog(1, 5)[0]?.usage).toMatchObject({ stale: true, remainingPercent: null });
+    const expired = catalog(2, 100);
+    expect(expired[0]?.usage).toMatchObject({ stale: true, remainingPercent: null });
+    expect(expired[1]?.usage).toMatchObject({
+      stale: false,
+      remainingPercent: 80,
+      resetsAt: iso(60),
+    });
+    expect(catalog(2, 10, 2)[0]?.usage).toMatchObject({
+      stale: false,
+      remainingPercent: 80,
+      resetsAt: iso(3),
+    });
+  });
+
   it("shares the newest quota across logins, respects model scope and never infers capacity from expired reports", () => {
     const entries = [entry("a", 10, 100), entry("b", 2, 10)];
     const catalog = projectModelCatalog(environmentId, entries, [], [], now);

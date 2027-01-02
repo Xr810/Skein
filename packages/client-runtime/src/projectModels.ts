@@ -93,12 +93,24 @@ function readUsage(report: Report, driver: string, model: string, now: number) {
       !(hasPlan && w.id === "monthly_spend") &&
       (!w.modelIds || w.modelIds.includes(model)) &&
       (!w.providerIds || w.providerIds.includes(model.split("/")[0] ?? "")) &&
-      windowLimitsModel(w, model) &&
-      (!w.resetsAt || Date.parse(w.resetsAt) > now),
+      windowLimitsModel(w, model),
   );
-  const tightest = applicable.sort((a, b) => b.usedPercent - a.usedPercent)[0];
+  // The tightest window sets capacity, but any applicable reset invalidates the whole reading.
+  let tightest: (typeof applicable)[number] | undefined;
+  let resetsAt: string | null = null;
+  let earliestReset = Infinity;
+  for (const window of applicable) {
+    if (!tightest || window.usedPercent > tightest.usedPercent) tightest = window;
+    if (!window.resetsAt) continue;
+    const reset = Date.parse(window.resetsAt);
+    if (reset < earliestReset) {
+      earliestReset = reset;
+      resetsAt = window.resetsAt;
+    }
+  }
   const age = now - reportTime(limits, now);
   const stale =
+    earliestReset <= now ||
     !Number.isFinite(age) ||
     age >= 15 * 60_000 ||
     Boolean(limits.unavailable || limits.needsUsageAccess || !tightest);
@@ -110,7 +122,7 @@ function readUsage(report: Report, driver: string, model: string, now: number) {
       updatedAt: limits.checkedAt,
       stale,
       remainingPercent: stale || !tightest ? null : 100 - tightest.usedPercent,
-      resetsAt: tightest?.resetsAt ?? null,
+      resetsAt,
       balance: null,
     },
   };
