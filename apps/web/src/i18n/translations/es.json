@@ -12389,6 +12389,7 @@
   "70626b45a7dfa95e": "Month",
   "9ba9aa8798b0e088": "Trend",
   "6789cf9371cac744": "Trend metric",
+  "8e8ab97626f51637": ["Tiempo de ejecución de los agentes sumado; los que se ejecutan a la vez cuentan por separado. Contando los solapamientos una sola vez: ", ["time"], "."],
   "7bc860e0e3025f5d": "Group by",
   "52c9e5b16dfdce36": "Trend view",
   "9c8ca94450893b87": "Line chart",

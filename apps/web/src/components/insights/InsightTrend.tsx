@@ -137,6 +137,11 @@ export function InsightTrend({
         ))}
       </div>
       <div className="space-y-5 p-4 sm:p-5">
+        {metric === "runtime" ? (
+          <InsightNote>
+            {gt`How long agents ran, added up, so agents running at the same time each count. Counting overlaps once, it was ${{ time: text.duration(now.mergedRuntime) }}.`}
+          </InsightNote>
+        ) : null}
         <div className="flex min-h-7 flex-wrap items-center gap-1">
           <p className="me-auto text-xs text-muted-foreground">
             {comparable && before !== null

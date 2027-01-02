@@ -11859,6 +11859,7 @@
   "70626b45a7dfa95e": "Month",
   "9ba9aa8798b0e088": "Trend",
   "6789cf9371cac744": "Trend metric",
+  "8e8ab97626f51637": ["How long agents ran, added up, so agents running at the same time each count. Counting overlaps once, it was ", ["time"], "."],
   "7bc860e0e3025f5d": "Group by",
   "52c9e5b16dfdce36": "Trend view",
   "9c8ca94450893b87": "Line chart",

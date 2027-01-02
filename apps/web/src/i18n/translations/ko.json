@@ -11633,6 +11633,7 @@
   "70626b45a7dfa95e": "Month",
   "9ba9aa8798b0e088": "Trend",
   "6789cf9371cac744": "Trend metric",
+  "8e8ab97626f51637": ["에이전트 실행 시간의 합계이며, 동시에 실행된 에이전트는 각각 계산합니다. 겹치는 시간을 한 번만 세면 ", ["time"], "입니다."],
   "7bc860e0e3025f5d": "Group by",
   "52c9e5b16dfdce36": "Trend view",
   "9c8ca94450893b87": "Line chart",

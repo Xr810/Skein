@@ -43,6 +43,7 @@ const run: OrchestrationV2Run = {
   providerThreadId: null,
   status: "completed",
   requestedAt: sent,
+  workStartedAt: DateTime.makeUnsafe(at - 3_600_000),
   startedAt: v2Now,
   completedAt: DateTime.makeUnsafe(at + 2000),
   checkpointId: null,

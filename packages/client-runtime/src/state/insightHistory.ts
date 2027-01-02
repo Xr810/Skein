@@ -83,6 +83,8 @@ const cachedThread = Schema.Struct({
 // Only the most recent window per environment. Raw timestamps can be rebucketed in any time zone.
 const CACHE_KEY = "insights-v1";
 const snapshot = Schema.Struct({
+  // Raise it when records are derived differently: settled chats are otherwise never read again.
+  version: Schema.Literal(2),
   sessionId: Schema.String,
   accountId: Schema.NullOr(Schema.String),
   start: Schema.Number,
@@ -93,6 +95,7 @@ const snapshot = Schema.Struct({
   threads: Schema.Array(cachedThread),
 });
 type Snapshot = typeof snapshot.Type;
+const version = snapshot.fields.version.literal;
 const cache = persistQuery(snapshot);
 
 type Shell = OrchestrationV2ThreadShell;
@@ -159,7 +162,8 @@ export const readInsightThread = Effect.fn("Insights.readThread")(function* <E, 
   const intervals: InsightThread["runs"][number][] = [];
   let missingTime = false;
   for (const run of runs.values()) {
-    const at = run.workStartedAt ?? run.startedAt;
+    // Not workStartedAt: every wake-up of one background task shares it, so its span would count again.
+    const at = run.startedAt;
     if (!at || run.status === "queued" || run.status === "rolled_back") continue;
     if (
       !run.completedAt &&
@@ -344,7 +348,7 @@ const readHistory = Effect.fn("Insights.readHistory")(function* (
   const cached = Option.getOrNull(previous);
   if (!active && !archived) {
     if (cached && canShowHistory(cached, input)) return { ...cached, status: "failed" as const };
-    return { ...input, updatedAt: 0, status: "failed" as const, threads: [] };
+    return { ...input, version, updatedAt: 0, status: "failed" as const, threads: [] };
   }
   const reuse =
     cached &&
@@ -425,6 +429,7 @@ const readHistory = Effect.fn("Insights.readHistory")(function* (
   );
   return {
     ...input,
+    version,
     ...(active?.eventLogId === undefined ? {} : { eventLogId: active.eventLogId }),
     updatedAt: yield* Clock.currentTimeMillis,
     status: partial ? ("partial" as const) : ("ready" as const),
@@ -474,7 +479,14 @@ export function createInsightHistory<R, E>(
         Effect.map((value): Snapshot => value),
         Effect.catchCauseIf(
           (cause) => denied(cause),
-          () => Effect.succeed<Snapshot>({ ...input, status: "denied", threads: [], updatedAt: 0 }),
+          () =>
+            Effect.succeed<Snapshot>({
+              ...input,
+              version,
+              status: "denied",
+              threads: [],
+              updatedAt: 0,
+            }),
         ),
       ),
   };
