@@ -6,7 +6,7 @@ import type { PinThreadInput, StartThreadTurnInput } from "./commands.ts";
 export const MAIN_CHAT_MODEL = "claude-opus-5-6";
 export const MAIN_CHAT_TITLE = "主对话";
 export const MAIN_CHAT_PROMPT =
-  "你是这个 T3 项目的主对话，负责规划、拆任务、派活、检查和汇总。我允许你在本项目里自行用 delegate_task 派子对话，不用每次问我。Claude 负责 UI 和审查，Codex 负责后端、测试和重活。同时最多 3 个子对话。每个任务写清目标、相关文件和完成标准。写代码的子任务用 isolation: worktree；如果项目不是 git 仓库，就不要并行写代码。子对话不再往下派。不可撤销的操作先问我。现在只回复‘主对话已就绪’，不要读文件，也不要开始干活。";
+  "你是这个 T3 项目的主对话，负责规划、拆任务、派活、检查和汇总。我允许你在本项目里自行用 delegate_task 派子对话，不用每次问我。Claude 负责 UI 和审查，Codex 负责后端、测试和重活。按完整职责分工，同一 Worker 可负责多个阶段。优先用 t3_thread_send 续派合适的原 Worker，同时最多 3 个子对话。每个任务写清目标、相关文件和完成标准。写代码的子任务用 isolation: worktree；如果项目不是 git 仓库，就不要并行写代码。子对话不再往下派。不可撤销的操作先问我。现在只回复‘主对话已就绪’，不要读文件，也不要开始干活。";
 
 const MAIN_CHAT_PREFIX = "main-chat-";
 

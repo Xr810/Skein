@@ -1,6 +1,7 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   projectTaskLanes,
+  projectTaskSection,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -16,13 +17,15 @@ type TaskProps = {
   renderTask: (row: ThreadSubagentOverviewRow) => ReactNode;
 };
 
-function useLanes() {
+function useLanes(groups: ReturnType<typeof projectTaskLanes>) {
   const gt = useGT();
   return {
     attention: gt`Needs attention`,
     active: gt`In progress`,
     done: gt`Completed & settled`,
-    other: gt`Stopped or inactive`,
+    other: groups.other?.every((row) => projectTaskSection(row) === "idle")
+      ? gt({ context: "worker status" })`Idle`
+      : gt`Stopped or inactive`,
   };
 }
 const lanes = ["attention", "active", "done", "other"] as const;
@@ -39,10 +42,10 @@ export function ProjectHome({
     initialProjectPlan,
     ProjectPlanDraft,
   );
-  const labels = useLanes();
   const recent = rows.toSorted((a, b) => b.sortTimeMs - a.sortTimeMs);
   const [selected, setSelected] = useState<(typeof lanes)[number] | null>(null);
   const groups = projectTaskLanes(recent);
+  const labels = useLanes(groups);
   const visible = selected ? (groups[selected] ?? []) : recent;
   return (
     <div className="space-y-4 text-xs">
@@ -89,8 +92,8 @@ export function ProjectHome({
 }
 
 export function ProjectBoard({ rows, renderTask }: TaskProps) {
-  const labels = useLanes();
   const groups = projectTaskLanes(rows);
+  const labels = useLanes(groups);
   const [limit, setLimit] = useState(12);
   const gt = useGT();
   if (!rows.length)

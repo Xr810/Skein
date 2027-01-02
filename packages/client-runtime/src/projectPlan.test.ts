@@ -19,6 +19,8 @@ it("applies the delegation preference only to normal top-level project messages"
   const wire = projectTurnText(body, {}, v2ThreadShell, "default");
   expect(wire).toContain("delegate_task");
   expect(wire).toContain("[项目协作偏好]");
+  expect(wire).toContain("优先复用");
+  expect(wire).toContain("t3_thread_send");
   expect(projectTurnText(body, {}, "new", "default")).toBe(wire);
   expect(projectTurnText(wire, {}, v2ThreadShell, "default")).toBe(wire);
   expect(projectMessageBody(wire)).toBe(body);
@@ -56,7 +58,9 @@ it("keeps main-chat scheduling instructions exclusive to eligible root turns and
   expect(wire).toContain("type:'once'");
   expect(wire).not.toContain("everyMs");
   expect(wire).toContain("delete_scheduled_task");
-  expect(wire).toContain("直接 delegate_task 派新 Agent");
+  expect(wire).not.toContain("直接 delegate_task 派新 Agent");
+  expect(wire).toContain("优先复用");
+  expect(wire).toContain("[worker:api7]");
   expect(wire).not.toContain("[项目协作偏好]");
   expect(projectTurnText(wire, {}, main, "default")).toBe(wire);
   expect(projectMessageBody(wire)).toBe(body);
@@ -141,6 +145,24 @@ it("retires an early Worker alarm without touching a pause, a sibling or a new e
     completedAt: DateTime.makeUnsafe("2027-01-01T15:30:00+08:00"),
   };
   expect(isSupersededReview(review, [worker])).toBe(true);
+  const delegated = {
+    ...worker,
+    childThreadId: child.id,
+    title: "[worker:ml] Training",
+    prompt: "[task:train7/fit] [worker:ml] Fit",
+  };
+  expect(isSupersededReview(review, [delegated])).toBe(true);
+  expect(
+    isSupersededReview(review, [
+      { ...delegated, title: worker.title, prompt: "[task:train7/report] [worker:ml] Report" },
+    ]),
+  ).toBe(false);
+  expect(
+    isSupersededReview(review, [
+      delegated,
+      { ...delegated, status: "running", completedAt: null, prompt: "", title: "Renamed" },
+    ]),
+  ).toBe(false);
   expect(isSupersededReview(review, [{ ...worker, status: "failed" }])).toBe(true);
   expect(isSupersededReview(review, [{ ...worker, title: "[task:train7/report] Compare" }])).toBe(
     false,

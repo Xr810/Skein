@@ -4257,7 +4257,7 @@ export default function ChatView(props: ChatViewProps) {
         <TaskReviewLifecycle
           key={routeThreadKey}
           threadRef={routeThreadRef}
-          workers={serverProjection.subagents}
+          projection={serverProjection}
         />
       )}
       {embedded ? null : (

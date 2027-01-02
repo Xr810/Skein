@@ -19,6 +19,7 @@ import {
   discussionFiles,
   discussionFileHistory,
   projectTaskSection,
+  taskWorkers,
   projectTaskDetail,
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
@@ -70,6 +71,71 @@ const run = (
   }) as never;
 const activeRun = run("run-1", "running");
 const finishedRun = run("run-1", "completed");
+
+it("keeps one worker across handoffs and separates acceptance from automatic settlement", () => {
+  const childThreadId = ThreadId.make("api");
+  const build = { text: "[task:b/build] [worker:api7] Build", status: "completed" } as const;
+  const test = { text: "[task:b/test] [worker:api7] Test", status: "pending" } as const;
+  const first = subagent({
+    id: "first",
+    childThreadId,
+    title: "[worker:api7] API",
+    prompt: build.text,
+    status: "completed",
+  });
+  const next = subagent({
+    id: "next",
+    childThreadId,
+    title: "Renamed",
+    prompt: test.text,
+    status: "completed",
+    startedAt: at("2026-06-20T00:00:05Z"),
+  });
+  const steps = [build, test];
+  const links = taskWorkers(steps, [next, first]);
+  expect([...links.byStep.values()]).toEqual([
+    { threadId: childThreadId, label: "Renamed" },
+    { threadId: childThreadId, label: "Renamed" },
+  ]);
+  expect(links.byThread.size).toBe(1);
+  const other = subagent({ id: "other", title: first.title, status: "completed" });
+  expect(taskWorkers(steps, [first, other]).byStep.has("b/test")).toBe(false);
+  const row = (tasks: OrchestrationV2Subagent[], accepted = false) =>
+    deriveThreadSubagentsOverview({
+      currentThreadId: first.threadId,
+      steps: accepted ? [build, { ...test, status: "completed" }] : steps,
+      projection: {
+        runs: [finishedRun, run("run-2", "rolled_back")],
+        subagents: [...tasks, { ...other, runId: RunId.make("run-2") }],
+      },
+      shells: [
+        {
+          ...v2ThreadShell,
+          id: childThreadId,
+          settledOverride: "settled",
+          lineage: {
+            ...v2ThreadShell.lineage,
+            parentThreadId: first.threadId,
+            relationshipToParent: "subagent",
+          },
+        },
+      ],
+    }).rows[0]!;
+  expect(row([first]).assignment).toEqual({
+    done: 1,
+    steps: [
+      { key: "b/build", label: "Build", done: true },
+      { key: "b/test", label: "Test", done: false },
+    ],
+    review: false,
+  });
+  expect(projectTaskSection(row([first]))).toBe("idle");
+  expect(projectTaskSection(row([first, { ...next, status: "running" }]))).toBe("running");
+  expect(projectTaskSection(row([first, next]))).toBe("review");
+  expect(projectTaskSection(row([first, next], true))).toBe("settled");
+  expect(projectTaskSection(row([first, { ...next, status: "failed" }]))).toBe("failed");
+  expect(taskWorkers(steps, [{ ...first, origin: "provider_native" }]).byStep.size).toBe(0);
+});
 
 describe("deriveThreadTurnSubagents", () => {
   it.each(["running"] as const)("keeps finished workflows after a later %s turn", (status) => {
