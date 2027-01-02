@@ -51,6 +51,15 @@ it("keeps main-chat scheduling instructions exclusive to eligible root turns and
   const main = { ...v2ThreadShell, id: ThreadId.make("main-chat-project") };
   const body = "  Review the importer\n";
   const wire = projectTurnText(body, {}, main, "default");
+  const routed = projectTurnText(body, {}, main, "default", true);
+  expect(wire).not.toContain("companion_route_worker");
+  expect(routed).toContain("companion_route_worker");
+  expect(projectTurnText(routed, {}, main, "default", false)).toBe(wire);
+  expect(projectEditText(body, routed)).toBe(routed);
+  expect(projectTurnText(body, {}, main, "plan", true)).toBe(body);
+  expect(projectTurnText(body, {}, v2ThreadShell, "default", true)).not.toContain(
+    "companion_route_worker",
+  );
   expect(wire).toContain("[主对话调度职责]");
   expect(wire).toContain("delegate_task");
   expect(wire).toContain("t3_thread_send");

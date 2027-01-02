@@ -37,8 +37,8 @@ export const ProjectPlanDraft = Schema.Struct({
 
 export const initialProjectPlan: typeof ProjectPlanDraft.Type = {
   task: "",
-  design: "Claude",
-  engineering: "Codex",
+  design: "",
+  engineering: "",
   childId: "",
 };
 
@@ -73,14 +73,19 @@ const delegationPreference =
   "\n\n[项目协作偏好] 本轮要求优先。简单问答、小改动、仅规划、指定继续已有子任务或明确不委派时不要新派。复杂任务主动委派，无需再问。" +
   reusePreference;
 
-const mainChatPreference =
+const priorWorkerPreference =
   "\n\n[主对话调度职责] 本轮要求优先。问答和可快速验证的小改直接处理，仅规划不实施，禁止委派或指定继续原任务时不新派。其余实施先列原生清单，明确依赖，主动异步委派，主对话负责决策、整合和验收。" +
   reusePreference +
   "编码用独立 worktree，非 Git 项目不并行写入，子对话不得再委派。遵循工具 next，不轮询 Worker。完成通知唤醒后检查产物，通过才勾选，有问题发回原 Worker。无法复用时交接已验证成果和剩余目标。汇报证据和风险。" +
   "清单每步以 [task:批次/步骤] 开头，委派的步骤加稳定的 [worker:职责码]，如 [task:job7/build] [worker:api7] 开发接口、[task:job7/test] [worker:api7] 验证接口。同一 Worker 跨步骤沿用同一码，批次和职责码在本对话内唯一，均用英文数字或短横线。新 Worker 的 title 用 [worker:api7] 接口开发，初派 task 和续派 message 均以本次步骤和职责标识开头。更新时重发完整清单，保留标识、实测进度、检查时间和阻塞原因。" +
   reviewPreference;
 
+const mainChatPreference =
+  priorWorkerPreference +
+  "新 Worker 按当前任务和实时能力选模，不按品牌固定分工。仅在即将新建时，调用 companion_route_worker，传稳定 requestId、taskType(code/ui/review/research/test/plan/other)、difficulty(easy/normal/hard)、用户明确指定的目标及 orchestrator_capabilities 的可派实例、模型、参数与约束，不传任务正文。只在 auto 时按返回的有效 target 调 delegate_task，沿用同一 clientRequestId，权限不变。off 沿用原流程，suggest 仅供参考，manual、blocked 或路由故障请用户选择。明确指定不可替换。超时先核对已有任务，启动或状态未知均不重派。报告推荐理由，完成后用 taskId 核对 executedModel 和参数，缺失标未知。仅获授权记录反馈且写工具可用时，将原 routingDecision、taskId、childRunId、实际目标和执行模型交 companion_recommendation_record，并按同一 childRunId 用 companion_feedback_record 记录验收和返工结果。";
+
 function projectPreference(text: string) {
+  if (text.endsWith(priorWorkerPreference)) return priorWorkerPreference;
   if (text.endsWith(legacyDelegationPreference)) return legacyDelegationPreference;
   if (text.endsWith(legacyMainChatPreference)) return legacyMainChatPreference;
   if (text.endsWith(intervalPreference)) return intervalPreference;
@@ -96,6 +101,7 @@ export function projectTurnText(
   project: { readonly isScratch?: true } | null,
   thread: ProjectThread | "new",
   mode: ProviderInteractionMode,
+  routing = false,
 ) {
   if (
     !project ||
@@ -106,7 +112,9 @@ export function projectTurnText(
     return projectMessageBody(text);
   const preference =
     thread !== "new" && thread.id && isMainChatThread(thread.id)
-      ? mainChatPreference
+      ? routing
+        ? mainChatPreference
+        : priorWorkerPreference
       : delegationPreference;
   return withProjectPreference(text, preference);
 }
@@ -118,7 +126,9 @@ export function projectEditText(text: string, previous: string | undefined) {
         text,
         preference === delegationPreference || preference === legacyDelegationPreference
           ? delegationPreference
-          : mainChatPreference,
+          : preference === mainChatPreference
+            ? mainChatPreference
+            : priorWorkerPreference,
       )
     : projectMessageBody(text);
 }

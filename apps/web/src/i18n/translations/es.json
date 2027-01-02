@@ -13754,5 +13754,16 @@
   "10b5c173c22df430": "Recomendaciones de Companion",
   "5dd04ab20629754d": "companion recomendaciones sugerido alternativas motivos real despacho tipo de tarea",
   "1118eaa912bbd284": "Inactivo",
-  "8a33272f44619ec9": [["provider"], " está desactivado."]
+  "8a33272f44619ec9": [["provider"], " está desactivado."],
+  "b8a0c02f35d8ca60": "Pruebas",
+  "68988f2797beec94": "Calidad",
+  "1cce9eedbacabd07": "Asignación de workers",
+  "2ed52d8e654795b3": "Error de vinculación",
+  "0da14d5fb3117987": "Solo sugerir",
+  "348a4687c874364d": "Vincular",
+  "1e0e335ab8a20220": "Solo se aplica a nuevos workers. La selección automática requiere datos de cuota recientes y la herramienta MCP de Companion.",
+  "d22b8c76a948336a": "Ahorro",
+  "7beb2dc265bc178e": "Vincular Companion",
+  "93222917228e794b": "Planificación",
+  "c88e416e195a76ea": "Investigación"
 }

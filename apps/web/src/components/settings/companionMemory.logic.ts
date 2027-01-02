@@ -1,5 +1,6 @@
 import {
   COMPANION_BASE_URL,
+  companionFetch,
   COMPANION_FETCH_TIMEOUT_MS,
   checkCompanionWriteAccess,
   companionTimeoutSignal,
@@ -444,7 +445,7 @@ function isWriteResult(
 
 export async function fetchCompanionMemorySearch(
   scope: CompanionMemoryScope,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionMemoryItem[]>> {
   return extrasFromRead(
@@ -455,7 +456,7 @@ export async function fetchCompanionMemorySearch(
 
 export async function fetchCompanionMemoryItem(
   id: string,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionMemoryItem>> {
   const trimmed = id.trim();
@@ -468,7 +469,7 @@ export async function fetchCompanionMemoryItem(
 
 export async function fetchCompanionInstructions(
   cwd: string,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionInstructionsView>> {
   return extrasFromRead(
@@ -479,7 +480,7 @@ export async function fetchCompanionInstructions(
 
 export async function previewCompanionMemoryImport(
   scope: { readonly project?: string; readonly cwd?: string },
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionMemoryImportCandidate[]>> {
   return extrasFromRead(
@@ -495,7 +496,7 @@ export async function previewCompanionMemoryImport(
 
 export async function previewCompanionInstructions(
   cwd: string,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
   proposed?: { readonly path: string; readonly content: string },
 ): Promise<CompanionExtrasView<CompanionInstructionsView>> {
@@ -527,7 +528,7 @@ export async function writeCompanionMemory(
 ): Promise<CompanionMemoryWriteResult> {
   const text = input.text.trim();
   if (!text) return { ok: false, code: "invalid" };
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const posted = await postCompanionWrite(
     fetchImpl,
@@ -555,7 +556,7 @@ export async function deleteCompanionMemory(
 ): Promise<CompanionMemoryWriteResult> {
   const trimmed = id.trim();
   if (!trimmed) return { ok: false, code: "invalid" };
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const posted = await postCompanionWrite(
     fetchImpl,
@@ -580,7 +581,7 @@ export async function importCompanionMemory(
 ): Promise<CompanionMemoryWriteResult> {
   const ids = input.ids.map((id) => id.trim()).filter((id) => id.length > 0);
   if (ids.length === 0) return { ok: false, code: "invalid" };
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const posted = await postCompanionWrite(
     fetchImpl,
@@ -603,7 +604,7 @@ export async function importCompanionMemory(
 export async function undoCompanionMemoryImport(
   options: { readonly fetchImpl?: CompanionFetch; readonly timeoutMs?: number } = {},
 ): Promise<CompanionMemoryWriteResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const posted = await postCompanionWrite(fetchImpl, "/v1/memory/import-undo", {}, timeoutMs);
   if (isWriteResult(posted)) return posted;
@@ -630,7 +631,7 @@ export async function writeCompanionInstructions(
   const cwd = input.cwd.trim();
   const path = input.path.trim();
   if (!cwd || !path) return { ok: false, code: "write" };
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const check: CompanionWriteCheckResult = await checkCompanionWriteAccess({
     fetchImpl,

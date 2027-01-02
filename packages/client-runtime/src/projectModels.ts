@@ -17,6 +17,7 @@ import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./state/mode
 export interface ProjectModel {
   key: string;
   label: string;
+  accountKey?: string;
   instanceId: ProviderInstanceId;
   model: string;
   load: number;
@@ -195,6 +196,7 @@ export function projectModelCatalog(
           key: JSON.stringify([environmentId, Hash.string(key), instanceId, slug]),
           instanceId,
           model: slug,
+          accountKey: String(Hash.string(key)),
           label: [displayName, name].join(" · "),
           usage: result?.usage ?? null,
           load: load.get(key) ?? 0,

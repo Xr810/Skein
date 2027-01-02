@@ -1,3 +1,4 @@
+import { routingEnabled } from "../settings/workerRoutingPolicy";
 import { projectTurnText } from "@t3tools/client-runtime/project-plan";
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
@@ -1745,6 +1746,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 activeProjectIsScratch ? null : activeProject,
                 activeThread,
                 activeThread.interactionMode,
+                routingEnabled(activeProject),
               ),
               context: buildOutgoingMessageContext(
                 boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),

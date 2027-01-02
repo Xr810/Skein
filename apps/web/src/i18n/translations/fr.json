@@ -13804,5 +13804,16 @@
   "10b5c173c22df430": "Recommandations Companion",
   "5dd04ab20629754d": "companion recommandations suggéré alternatives raisons réel distribution type de tâche",
   "1118eaa912bbd284": "Inactif",
-  "8a33272f44619ec9": [["provider"], " est désactivé."]
+  "8a33272f44619ec9": [["provider"], " est désactivé."],
+  "b8a0c02f35d8ca60": "Tests",
+  "68988f2797beec94": "Qualité",
+  "1cce9eedbacabd07": "Routage des workers",
+  "2ed52d8e654795b3": "Échec du jumelage",
+  "0da14d5fb3117987": "Suggestions uniquement",
+  "348a4687c874364d": "Jumeler",
+  "1e0e335ab8a20220": "Pour les nouveaux workers uniquement. La sélection automatique nécessite des quotas à jour et l’outil MCP de Companion.",
+  "d22b8c76a948336a": "Économie",
+  "7beb2dc265bc178e": "Jumeler Companion",
+  "93222917228e794b": "Planification",
+  "c88e416e195a76ea": "Recherche"
 }

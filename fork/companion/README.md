@@ -1,4 +1,4 @@
-# Skein Companion (P25/P26/P27/P28/P29)
+# Skein Companion (P25–P30)
 
 Run from the checkout on macOS with Command Line Tools installed.
 
@@ -22,14 +22,16 @@ check. Fetch a fresh session after restart. No T3 or P24 files are changed.
 The worker listens only on `127.0.0.1:18765`. Check `GET /v1/health` for
 `name: skein-companion` and `api: 1` before using the extension. Treat absence
 or mismatch as unavailable. `GET /v1/status` reports the latest watcher sample.
-Only `t3code://app` and HTTP localhost or 127.0.0.1 origins with explicit ports
-can request a token via `POST /v1/session`. This trusts local development
-servers. Send it as a Bearer token to write routes, including `POST /v1/restart`.
+The desktop origin is `t3code://app`. For isolated development only, set
+`SKEIN_COMPANION_DEV_ORIGIN` to one trusted loopback HTTP origin including its port.
+If Electron strips Origin, run `python3 -B ~/Developer/Skein-Companion/install.py pair`
+locally and enter the one-time code in Settings → Companion within two minutes.
+Pair again after restarting Companion or reloading the window. The paired token
+stays in memory. Keep credentials out of prompts and tool arguments.
 
 ## Management API
 
-Read routes accept loopback requests from an allowed Origin (or no Origin, for
-local command clients). They do not require a token:
+Outside an allowed origin, reads except health require a read or write bearer token.
 
 - `GET /v1/health`
 - `GET /v1/status`
@@ -115,9 +117,10 @@ Read tools: `companion_status`, `companion_search`, `companion_get`,
 `companion_instructions_diff`, `companion_extract`, `companion_skills`,
 `companion_skill_get`, `companion_skill_preview`, `companion_benchmarks`,
 `companion_benchmark_import_preview`, `companion_feedback`,
-`companion_recommendations`.
+`companion_recommendations`, `companion_route_worker`.
 
-Write tools need the local write token: `companion_write`, `companion_delete`,
+Write tools require `SKEIN_COMPANION_ALLOW_WRITE=1` and a write token.
+These include `companion_write`, `companion_delete`,
 `companion_import`, `companion_import_undo`, `companion_instructions_write`,
 `companion_extract_confirm`, `companion_undo`, `companion_skill_apply`,
 `companion_benchmark_import`, `companion_feedback_record`,
@@ -136,3 +139,25 @@ scripts, and leaves unrelated files alone.
 ```sh
 python3 -B -m unittest discover -s fork/companion
 ```
+
+## Routing new workers
+
+In Settings → Companion → Worker routing, select a project, choose Suggest only
+and expand MCP. In T3 Tools, scope the command above to that project with the
+displayed `SKEIN_COMPANION_ENVIRONMENT`, `SKEIN_COMPANION_PROJECT` and
+`SKEIN_COMPANION_CWD` values. Save Automatic to allow the main chat to use a
+recommended target for selected task types. Save Off to remove the snapshot
+and omit routing instructions from new desktop turns.
+
+The desktop publishes changed model and quota data to `POST /v1/routing/snapshot`.
+Snapshots and quota readings expire within 15 minutes. Resets require a new
+reading. Auto prioritizes quality for hard tasks, price for easy tasks and
+quota otherwise. Quality uses comparable benchmarks and known outcomes.
+Economy uses reported prices. Speed uses active load. Ties require manual choice.
+
+The read-only tool returns reasons, alternatives and an expiring target.
+T3 handles dispatch. After a timeout check existing workers before retrying,
+especially across sessions. With write authorization, record the original
+`routingDecision` and actual choice via `companion_recommendation_record`,
+then link feedback by child run ID. Mobile and unattended turns may lack
+desktop instructions or current quota data.

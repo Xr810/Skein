@@ -6,11 +6,35 @@ from http.client import HTTPConnection, HTTPException
 from urllib.parse import urlencode, urlsplit
 
 import companion
+import routing_store
 from companion import HOST, PORT, VERSION
 
 PROTOCOL = "2025-06-18"
 MCP_COMMAND = "python3 -B ~/Developer/Skein-Companion/mcp.py"
+STRING_LIST = dict(type="array", items=dict(type="string"))
+OPTION = dict(type=["string", "boolean"])
+TARGET = dict(providerInstanceId=dict(type="string"), model=dict(type="string"),
+              options=dict(type="object", additionalProperties=OPTION))
+CANDIDATE = dict(
+    **TARGET, canRunChildTask=dict(type="boolean", const=True), constraints=dict(type="array", maxItems=0),
+    capabilities=STRING_LIST,
+    optionDescriptors=dict(type="array", items=dict(
+        type="object", properties=dict(id=dict(type="string"), values=dict(type="array", items=OPTION)),
+        required=["id", "values"], additionalProperties=False)))
 TOOLS = (
+    dict(name="companion_route_worker",
+         description="Suggest a target for a new Worker from current delegation candidates. Never starts a Worker. Manual means ask for a choice.",
+         inputSchema=dict(type="object", properties=dict(
+             requestId=dict(type="string"), taskType=dict(type="string", enum=["code", "ui", "review", "research", "test", "plan", "other"]), difficulty=dict(type="string", enum=["easy", "normal", "hard"]),
+             requirements=STRING_LIST,
+             explicitTarget=dict(type="object", properties=TARGET,
+                                 required=["providerInstanceId", "model"], additionalProperties=False),
+             candidates=dict(type="array", items=dict(
+                 type="object", properties=CANDIDATE,
+                 required=["providerInstanceId", "model", "canRunChildTask", "constraints"],
+                 additionalProperties=False))),
+             required=["requestId", "taskType", "difficulty", "candidates"], additionalProperties=False),
+         annotations=dict(readOnlyHint=True, destructiveHint=False)),
     dict(name="companion_status",
          description="Read Companion health and management status. Does not require write permission.",
          inputSchema=dict(type="object", properties={}, additionalProperties=False),
@@ -219,6 +243,9 @@ TOOLS = (
                           properties=dict(confirm=dict(type="boolean"),
                                           task=dict(type="string"),
                                           taskType=dict(type="string"),
+                                          childRunId=dict(type="string"),
+                                          providerInstanceId=dict(type="string"),
+                                          executedModel=dict(type="string"),
                                           key=dict(type="string"),
                                           model=dict(type="string"),
                                           success=dict(type="boolean"),
@@ -271,7 +298,11 @@ TOOLS = (
                                           taskType=dict(type="string"),
                                           category=dict(type="string"),
                                           difficulty=dict(type="string"),
-                                          actualChoice=dict(type="string"),
+                                          taskId=dict(type="string"),
+                                          childRunId=dict(type="string"),
+                                          executedModel=dict(type="string"),
+                                          routingDecision=dict(type="object", description="Unchanged companion_route_worker result for this run."),
+                                          actualChoice=dict(anyOf=[dict(type="string"), dict(type="object", properties=TARGET, additionalProperties=False)]),
                                           models=dict(type="array"),
                                           fixedKey=dict(type="string"),
                                           manualKey=dict(type="string")),
@@ -365,6 +396,8 @@ def call_tool(name, arguments):
         if any(tool["name"] == name for tool in TOOLS):
             raise PermissionError("write permission required")
         raise KeyError(name)
+    if name == "companion_route_worker":
+        return text_result(routing_store.route_worker(companion.HOME, arguments))
     if name == "companion_instructions_write":
         target = companion.store.normalize_cwd(arguments.get("path"))
         if not target or os.path.dirname(target) != scoped_query(arguments)["cwd"]:

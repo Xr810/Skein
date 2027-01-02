@@ -129,6 +129,18 @@ class Recommendations(unittest.TestCase):
         self.assertEqual(evals.normalize_feedback(dict(model="b", executedModel=None), "test")["key"],
                          "unknown")
 
+    def test_route_receipt_keeps_original_decision_after_quota_changes(self):
+        chosen = dict(providerInstanceId="i", model="chosen", options={"effort": "high"})
+        routed = dict(decision="auto", requestId="stable", target=chosen, reasons=["quota"])
+        payload = dict(taskId="job", taskType="code", childRunId="run", routingDecision=routed,
+                       actualChoice=chosen, executedModel="different")
+        record = evals.record_recommendation(True, payload)["record"]
+        self.assertEqual((record["requestId"], record["suggested"]), ("stable", "chosen"))
+        self.assertEqual(record["choice"]["options"], chosen["options"])
+        self.assertFalse(evals.record_recommendation(True, payload)["written"])
+        result = evals.record_feedback(True, dict(childRunId="run", success=True))
+        self.assertEqual(result["records"][0]["model"], "different")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13485,5 +13485,16 @@
   "10b5c173c22df430": "Companion-rekommendationer",
   "5dd04ab20629754d": "companion rekommendationer föreslagen alternativ skäl faktisk tilldelning uppgiftstyp",
   "1118eaa912bbd284": "Inaktiv",
-  "8a33272f44619ec9": [["provider"], " är av."]
+  "8a33272f44619ec9": [["provider"], " är av."],
+  "b8a0c02f35d8ca60": "Tester",
+  "68988f2797beec94": "Kvalitet",
+  "1cce9eedbacabd07": "Val av worker-modell",
+  "2ed52d8e654795b3": "Parkoppling misslyckades",
+  "0da14d5fb3117987": "Föreslå endast",
+  "348a4687c874364d": "Parkoppla",
+  "1e0e335ab8a20220": "Gäller bara nya workers. Automatiskt val kräver aktuella kvotdata och MCP-verktyget för Companion.",
+  "d22b8c76a948336a": "Ekonomi",
+  "7beb2dc265bc178e": "Parkoppla Companion",
+  "93222917228e794b": "Planering",
+  "c88e416e195a76ea": "Forskning"
 }

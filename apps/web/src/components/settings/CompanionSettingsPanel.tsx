@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Input } from "../ui/input";
+import { WorkerRoutingSettings } from "./WorkerRoutingSettings";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -17,6 +19,7 @@ import {
   fetchCompanionPage,
   readCompanionFlag,
   restartCompanion,
+  pairCompanion,
   type CompanionFlag,
   type CompanionManageView,
   type CompanionPageView,
@@ -103,6 +106,8 @@ export function CompanionSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
   const [load, setLoad] = useState<CompanionLoadState>({ phase: "checking" });
+  const [code, setCode] = useState("");
+  const [pairFailed, setPairFailed] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [writeCheck, setWriteCheck] = useState<CompanionWriteCheckState>({ phase: "idle" });
   const loadGeneration = useRef(0);
@@ -147,7 +152,7 @@ export function CompanionSettingsPanel() {
   const frontend = readCompanionFlag(status?.frontend);
   const manageReady = manage?.state === "ready" ? manage : null;
   const mcpCommand = manageReady?.mcpCommand ?? COMPANION_MCP_COMMAND;
-  const extrasReady = reachable && view?.state !== "incompatible";
+  const extrasReady = reachable && !down && !officialFrontend && manageReady !== null;
 
   const { copyToClipboard: copyInstallCommand, isCopied: installCopied } = useCopyToClipboard({
     target: {
@@ -371,6 +376,37 @@ export function CompanionSettingsPanel() {
             incompatible: gt`Incompatible API`,
           })}
         />
+        {!extrasReady && !officialFrontend ? (
+          <SettingsRow title={gt`Pair Companion`} description={COMPANION_INSTALL_COMMAND + " pair"}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="password"
+                autoComplete="off"
+                aria-label={gt`Pairing code`}
+                placeholder={gt`Pairing code`}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+              />
+              <Button
+                size="sm"
+                disabled={!code.trim()}
+                onClick={async () => {
+                  const ok = await pairCompanion(code);
+                  setCode("");
+                  setPairFailed(!ok);
+                  if (ok) retry();
+                }}
+              >
+                <T>Pair</T>
+              </Button>
+              {pairFailed ? (
+                <span role="alert">
+                  <T>Pairing failed</T>
+                </span>
+              ) : null}
+            </div>
+          </SettingsRow>
+        ) : null}
         {version ? <SettingsRow title={gt`Version`} status={version} /> : null}
         {api !== undefined ? (
           <SettingsRow
@@ -497,6 +533,7 @@ export function CompanionSettingsPanel() {
         />
       </SettingsSection>
 
+      <WorkerRoutingSettings ready={extrasReady} />
       <CompanionMemorySection extrasReady={extrasReady} />
       <CompanionInstructionsSection extrasReady={extrasReady} />
       <CompanionSkillsSection extrasReady={extrasReady} />

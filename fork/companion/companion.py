@@ -1,4 +1,4 @@
-"""Loopback-only P25–P29 HTTP worker. The watcher owns its lifetime."""
+"""Loopback-only P25–P30 HTTP worker. The watcher owns its lifetime."""
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -16,6 +16,7 @@ import evals
 import extract
 import importer
 import instructions
+import routing_store
 import skills
 import store
 
@@ -58,6 +59,7 @@ READ_ROUTES = {
     ("POST", "/v1/benchmarks/import-preview"),
 }
 WRITE_ROUTES = {
+    ("POST", "/v1/routing/snapshot"),
     ("POST", "/v1/restart"),
     ("POST", "/v1/manage/write-check"),
     ("POST", "/v1/manage/write"),
@@ -166,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Vary", "Origin")
+        # Electron strips Origin and Sec-Fetch-* on production loopback requests.
+        # The fallback is a response header only, never a grant of desktop identity.
+        if origin is None and self.desktop_response:
+            origin = "t3code://app"
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -180,7 +186,11 @@ class Handler(BaseHTTPRequestHandler):
             return False
         auth = self.headers.get("Authorization", "")
         expected = b"Bearer " + (self.server.read_token if read else self.server.token).encode()
-        return hmac.compare_digest(auth.encode(), expected)
+        return hmac.compare_digest(auth.encode(), expected) or (not read and self.paired())
+
+    def paired(self):
+        auth = self.headers.get("Authorization", "")
+        return hmac.compare_digest(auth.encode(), b"Bearer " + self.server.paired_token.encode())
 
     def read_json(self):
         length = self.headers.get("Content-Length")
@@ -201,17 +211,32 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def dispatch(self):
+        self.desktop_response = False
         origins = self.headers.get_all("Origin", [])
         origin = self.headers.get("Origin")
         if (self.client_address[0] != HOST or len(origins) > 1
                 or self.headers.get_all("Host", []) != [f"{HOST}:{self.server.server_port}"]
                 or (origin is not None and not allowed(origin))):
             return self.reply(403, {"ok": False})
+        path = urlparse(self.path).path
+        self.desktop_response = origin is None and (
+            self.command == "OPTIONS" or path in ("/v1/pair", "/v1/routing/snapshot")
+            or self.paired() or "User-Agent" in self.headers)
         if self.command == "OPTIONS":
             return self.reply(204, origin=origin)
         parsed = urlparse(self.path)
         route = self.command, parsed.path
         query = parse_qs(parsed.query)
+        if route == ("POST", "/v1/pair"):
+            if origin not in (None, "t3code://app"):
+                return self.reply(403, {"ok": False})
+            try:
+                code = self.read_json().get("code")
+            except ValueError:
+                return self.reply(400, {"ok": False}, origin)
+            if not routing_store.consume_code(HOME, code):
+                return self.reply(401, {"ok": False, "error": "invalid or expired code"}, origin)
+            return self.reply(200, {"token": self.server.paired_token}, origin)
         if (route in READ_ROUTES and route != ("GET", "/v1/health") and not origin
                 and not self.authorized(read=True) and not self.authorized()):
             return self.reply(401, {"ok": False, "error": "read permission required"})
@@ -229,7 +254,14 @@ class Handler(BaseHTTPRequestHandler):
         elif route == ("POST", "/v1/session"):
             if not origin and not self.authorized():
                 return self.reply(403, {"ok": False})
-            data = dict(token=self.server.token)
+            data = dict(token=self.server.paired_token if self.paired() else self.server.token)
+        elif route == ("POST", "/v1/routing/snapshot"):
+            try:
+                data = routing_store.write_snapshot(HOME, self.read_json())
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+            except OSError:
+                return self.reply(500, {"ok": False, "error": "cannot save snapshot"}, origin)
         elif route == ("POST", "/v1/restart"):
             self.reply(200, {"ok": True}, origin)
             self.server.restart.set()
@@ -519,6 +551,7 @@ class Server(ThreadingHTTPServer):
         self.restart = threading.Event()
         self.token = secrets.token_urlsafe(32)
         self.read_token = secrets.token_urlsafe(32)
+        self.paired_token = secrets.token_urlsafe(32)
 
 
 def serve():

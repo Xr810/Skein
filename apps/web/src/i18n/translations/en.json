@@ -13211,5 +13211,16 @@
   "661420993bbd7259": "Correct Companion feedback",
   "6f44a542f21681ef": "companion feedback correct confirm token write check",
   "10b5c173c22df430": "Companion recommendations",
-  "5dd04ab20629754d": "companion recommendations suggested alternatives reasons actual dispatch task type"
+  "5dd04ab20629754d": "companion recommendations suggested alternatives reasons actual dispatch task type",
+  "b8a0c02f35d8ca60": "Tests",
+  "68988f2797beec94": "Quality",
+  "1cce9eedbacabd07": "Worker routing",
+  "2ed52d8e654795b3": "Pairing failed",
+  "0da14d5fb3117987": "Suggest only",
+  "348a4687c874364d": "Pair",
+  "1e0e335ab8a20220": "Only new workers use this policy. Automatic selection requires fresh quota data and the Companion MCP tool.",
+  "d22b8c76a948336a": "Economy",
+  "7beb2dc265bc178e": "Pair Companion",
+  "93222917228e794b": "Planning",
+  "c88e416e195a76ea": "Research"
 }

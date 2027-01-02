@@ -186,6 +186,7 @@ def public_recommendation(record):
         taskType=unknown(record.get("taskType")),
         task=unknown(record.get("task")),
         childRunId=unknown(record.get("childRunId")),
+        requestId=unknown(record.get("requestId")),
         choice=record.get("choice"),
         alternativeTargets=record.get("alternativeTargets", []),
         executedModel=unknown(record.get("executedModel")),
@@ -754,7 +755,29 @@ def record_recommendation(confirm, payload):
     actual = model_key(selected) if isinstance(selected, dict) else text_field(selected)
     run = text_field(payload.get("childRunId") or payload.get("runId"))
     task_id = text_field(payload.get("task") or payload.get("taskId"))
+    # Record the decision made before dispatch. Quotas may have changed since then.
+    decision = payload.get("routingDecision")
+    request_id = UNKNOWN
+    if decision is not None:
+        if not isinstance(decision, dict) or run == UNKNOWN or task_id == UNKNOWN:
+            raise ValueError("routing feedback requires a task and run")
+        request_id = text_field(decision.get("requestId"))
+        target = decision.get("target")
+        alternatives = decision.get("alternatives", [])
+        reasons = decision.get("reasons", [])
+        if (request_id == UNKNOWN or decision.get("decision") not in ("auto", "suggest")
+                or not isinstance(alternatives, list) or not isinstance(reasons, list)
+                or not all(isinstance(reason, str) for reason in reasons)
+                or not all(isinstance(t, dict) and text_field(t.get("model")) != UNKNOWN
+                           and text_field(t.get("providerInstanceId")) != UNKNOWN
+                           for t in [target, *alternatives])):
+            raise ValueError("invalid routing decision")
+        computed.update(choice=target_snapshot(target), suggested=target["model"],
+                        alternatives=[t["model"] for t in alternatives],
+                        alternativeTargets=[target_snapshot(t) for t in alternatives],
+                        reasons=reasons, mode=decision["decision"])
     record = dict(
+        requestId=request_id,
         id=uuid.uuid4().hex,
         task=task_id,
         childRunId=run,

@@ -7,6 +7,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 
+import routing_store
 from companion import API, HOME, HOST, MCP_COMMAND, PORT, VERSION, allowed, save
 
 LABEL = "com.max.skein-companion"
@@ -17,7 +18,7 @@ PLIST = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 MARKER = ".skein-companion"
 FILES = ("companion.py", "watcher.py", "install.py", "mcp.py", "store.py",
          "importer.py", "instructions.py", "extract.py", "skills.py",
-         "evals.py", "recommend.py")
+         "evals.py", "recommend.py", "routing_store.py", "router.py")
 
 
 def launch(*args, check=True):
@@ -97,10 +98,12 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", nargs="?", default="install", choices=[
-        "install", "update", "start", "stop", "restart", "disable", "uninstall", "status"])
+        "install", "update", "start", "stop", "restart", "disable", "uninstall", "status", "pair"])
     command = parser.parse_args().command
     if command in ("install", "update"):
         install()
+    elif command == "pair":
+        print(routing_store.issue_code(HOME))
     elif command == "status":
         status()
     elif command == "start":
@@ -118,6 +121,7 @@ def main():
                     (ROOT / name).unlink(missing_ok=True)
                 if not any(ROOT.iterdir()):
                     ROOT.rmdir()
+            (HOME / "pair.json").unlink(missing_ok=True)
             (HOME / "read-token").unlink(missing_ok=True)
             (HOME / "token").unlink(missing_ok=True)
 

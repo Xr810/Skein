@@ -1,3 +1,5 @@
+import { mergeProjectDisabledSkills } from "@t3tools/shared/projectSettings";
+import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -167,6 +169,12 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
   const isSwitch = action === "disable" || action === "enable";
   const projectTarget = projects.find((item) => item.id === project && item.workspaceRoot === cwd);
   const validScope = projectTarget !== undefined || (!project && !cwd);
+  const disabledNames = mergeProjectDisabledSkills(
+    settings.disabledSkills,
+    projectTarget ? settings.projectSettingsOverrides[projectTarget.id]?.disabledSkills : undefined,
+  );
+  const skillEnabled = (item: CompanionSkillItem) =>
+    validScope && item.name ? !isSkillDisabled(disabledNames, item.name) : item.enabled;
   const applyChange = () => {
     if (!extrasReady || busy || !confirmed || previewBlocked || !previewData) return;
     if (isSwitch) {
@@ -341,7 +349,7 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                   <div key={item.id} className="flex flex-col items-start gap-1 py-1">
                     <p className="text-sm wrap-anywhere">{item.name ?? item.id}</p>
                     <p className="text-xs text-muted-foreground">
-                      {gt`Source ${{ source: fieldOrUnknown(item.source) }} · Version ${{ version: fieldOrUnknown(item.version) }} · Scope ${{ scope: fieldOrUnknown(item.scope) }} · ${{ enabled: enabledLabel(item.enabled) }}`}
+                      {gt`Source ${{ source: fieldOrUnknown(item.source) }} · Version ${{ version: fieldOrUnknown(item.version) }} · Scope ${{ scope: fieldOrUnknown(item.scope) }} · ${{ enabled: enabledLabel(skillEnabled(item)) }}`}
                     </p>
                     {item.path ? (
                       <p dir="ltr" className="select-text font-mono text-xs wrap-anywhere">
@@ -391,7 +399,7 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                       {gt`Scope ${{ scope: fieldOrUnknown(detailItem.scope) }}`}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {enabledLabel(detailItem.enabled)}
+                      {enabledLabel(skillEnabled(detailItem))}
                     </p>
                     {detailItem.path ? (
                       <p dir="ltr" className="select-text font-mono text-xs wrap-anywhere">

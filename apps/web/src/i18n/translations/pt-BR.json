@@ -13705,5 +13705,16 @@
   "10b5c173c22df430": "Recomendações do Companion",
   "5dd04ab20629754d": "companion recomendações sugerido alternativas motivos real despacho tipo de tarefa",
   "1118eaa912bbd284": "Ocioso",
-  "8a33272f44619ec9": [["provider"], " está desativado."]
+  "8a33272f44619ec9": [["provider"], " está desativado."],
+  "b8a0c02f35d8ca60": "Testes",
+  "68988f2797beec94": "Qualidade",
+  "1cce9eedbacabd07": "Roteamento de workers",
+  "2ed52d8e654795b3": "Falha no pareamento",
+  "0da14d5fb3117987": "Apenas sugerir",
+  "348a4687c874364d": "Parear",
+  "1e0e335ab8a20220": "Apenas para novos workers. A seleção automática requer dados recentes de cota e a ferramenta MCP do Companion.",
+  "d22b8c76a948336a": "Economia",
+  "7beb2dc265bc178e": "Parear Companion",
+  "93222917228e794b": "Planejamento",
+  "c88e416e195a76ea": "Pesquisa"
 }

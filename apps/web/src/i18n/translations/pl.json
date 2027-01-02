@@ -14559,5 +14559,16 @@
   "10b5c173c22df430": "Rekomendacje Companion",
   "5dd04ab20629754d": "companion rekomendacje sugerowane alternatywy powody faktyczne przydział typ zadania",
   "1118eaa912bbd284": "Bezczynne",
-  "8a33272f44619ec9": [["provider"], " jest wyłączony."]
+  "8a33272f44619ec9": [["provider"], " jest wyłączony."],
+  "b8a0c02f35d8ca60": "Testy",
+  "68988f2797beec94": "Jakość",
+  "1cce9eedbacabd07": "Wybór modelu dla workerów",
+  "2ed52d8e654795b3": "Parowanie nie powiodło się",
+  "0da14d5fb3117987": "Tylko sugestie",
+  "348a4687c874364d": "Sparuj",
+  "1e0e335ab8a20220": "Tylko dla nowych workerów. Automatyczny wybór wymaga aktualnych danych o limitach i narzędzia MCP Companion.",
+  "d22b8c76a948336a": "Oszczędność",
+  "7beb2dc265bc178e": "Sparuj Companion",
+  "93222917228e794b": "Planowanie",
+  "c88e416e195a76ea": "Badania"
 }

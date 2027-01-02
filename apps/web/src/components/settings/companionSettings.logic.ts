@@ -5,6 +5,36 @@ export const COMPANION_STATUS_COMMAND = "python3 -B ~/Developer/Skein-Companion/
 export const COMPANION_MCP_COMMAND = "python3 -B ~/Developer/Skein-Companion/mcp.py";
 export const COMPANION_FETCH_TIMEOUT_MS = 3000;
 
+// Packaged Electron removes Origin. Only retain the paired credential for this window.
+let pairedToken: string | null = null;
+export const companionFetch: CompanionFetch = (input, init) => {
+  if (!input.startsWith(COMPANION_BASE_URL + "/v1/")) throw new Error("Invalid Companion URL");
+  const headers = new Headers(init?.headers);
+  if (pairedToken && !headers.has("Authorization"))
+    headers.set("Authorization", "Bearer " + pairedToken);
+  return fetch(input, { ...init, headers, redirect: "error" });
+};
+
+export async function pairCompanion(code: string) {
+  try {
+    const response = await fetch(COMPANION_BASE_URL + "/v1/pair", {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code.trim() }),
+      signal: AbortSignal.timeout(COMPANION_FETCH_TIMEOUT_MS),
+    });
+    if (!response.ok) return false;
+    const token = readSessionToken(await readCompanionJson(response));
+    if (!token) return false;
+    pairedToken = token;
+    window.dispatchEvent(new Event("skein-companion-paired"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type CompanionHealth = {
   readonly ok?: boolean;
   readonly name?: string;
@@ -271,7 +301,7 @@ export function readCompanionErrorMessage(value: unknown): string | undefined {
 
 /** Probe Companion. Network, CORS, and parse failures become unavailable and never throw. */
 export async function fetchCompanionView(
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionView> {
   const health = parseCompanionHealth(await getJson(fetchImpl, "/v1/health", timeoutMs));
@@ -282,7 +312,7 @@ export async function fetchCompanionView(
 
 /** Read management extras. A missing route or parse failure stays unavailable and never throws. */
 export async function fetchCompanionManageStatus(
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionManageView> {
   return deriveCompanionManageView(
@@ -292,7 +322,7 @@ export async function fetchCompanionManageStatus(
 
 /** Load P25 status first. Management extras degrade on their own when the new read route is missing. */
 export async function fetchCompanionPage(
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionPageView> {
   const companion = await fetchCompanionView(fetchImpl, timeoutMs);
@@ -364,7 +394,7 @@ export async function restartCompanion(
     readonly timeoutMs?: number;
   } = {},
 ): Promise<CompanionRestartResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const session = await requestCompanionSession(fetchImpl, timeoutMs);
   if (!session.ok) return session;
@@ -396,7 +426,7 @@ export async function checkCompanionWriteAccess(
     readonly timeoutMs?: number;
   } = {},
 ): Promise<CompanionWriteCheckResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const session = await requestCompanionSession(fetchImpl, timeoutMs);
   if (!session.ok) return session;

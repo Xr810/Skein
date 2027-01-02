@@ -1,5 +1,6 @@
 import {
   COMPANION_BASE_URL,
+  companionFetch,
   COMPANION_FETCH_TIMEOUT_MS,
   checkCompanionWriteAccess,
   companionTimeoutSignal,
@@ -595,7 +596,7 @@ async function writeAfterCheck(
 }
 
 export async function fetchCompanionBenchmarks(
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionBenchmarkItem[]>> {
   return extrasFromRead(
@@ -606,7 +607,7 @@ export async function fetchCompanionBenchmarks(
 
 export async function fetchCompanionFeedback(
   task: string,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionFeedbackItem[]>> {
   return extrasFromRead(
@@ -617,7 +618,7 @@ export async function fetchCompanionFeedback(
 
 export async function fetchCompanionRecommendations(
   taskType: string,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionRecommendationItem[]>> {
   return extrasFromRead(
@@ -628,7 +629,7 @@ export async function fetchCompanionRecommendations(
 
 export async function previewCompanionBenchmarkImport(
   items?: readonly unknown[],
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionBenchmarkPreview>> {
   return extrasFromRead(
@@ -654,7 +655,7 @@ export async function importCompanionBenchmarks(
   options: { readonly fetchImpl?: CompanionFetch; readonly timeoutMs?: number } = {},
 ): Promise<CompanionEvalWriteResult> {
   if (!input.confirmed) return { ok: false, code: "unconfirmed" };
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   return writeAfterCheck(
     "/v1/benchmarks/import",
@@ -675,7 +676,7 @@ export async function correctCompanionFeedback(
   if (!input.confirmed) return { ok: false, code: "unconfirmed" };
   const body = correctionBody(input);
   if (body === null) return { ok: false, code: "invalid" };
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   return writeAfterCheck("/v1/feedback/correct", body, fetchImpl, timeoutMs);
 }

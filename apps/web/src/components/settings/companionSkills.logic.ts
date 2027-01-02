@@ -1,5 +1,6 @@
 import {
   COMPANION_BASE_URL,
+  companionFetch,
   COMPANION_FETCH_TIMEOUT_MS,
   checkCompanionWriteAccess,
   companionTimeoutSignal,
@@ -366,7 +367,7 @@ function skillActionReady(input: CompanionSkillPreviewInput): boolean {
 
 export async function fetchCompanionSkills(
   scope: CompanionSkillScope,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionSkillItem[]>> {
   return extrasFromRead(
@@ -377,7 +378,7 @@ export async function fetchCompanionSkills(
 
 export async function fetchCompanionSkillItem(
   id: string,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionSkillItem>> {
   const trimmed = id.trim();
@@ -390,7 +391,7 @@ export async function fetchCompanionSkillItem(
 
 export async function previewCompanionSkill(
   input: CompanionSkillPreviewInput,
-  fetchImpl: CompanionFetch = fetch,
+  fetchImpl: CompanionFetch = companionFetch,
   timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
 ): Promise<CompanionExtrasView<CompanionSkillPreview>> {
   if (!skillActionReady(input)) return { state: "error" };
@@ -410,7 +411,7 @@ export async function applyCompanionSkill(
 ): Promise<CompanionSkillWriteResult> {
   if (!input.confirmed) return { ok: false, code: "unconfirmed" };
   if (!skillActionReady(input)) return { ok: false, code: "invalid" };
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? companionFetch;
   const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
   const check: CompanionWriteCheckResult = await checkCompanionWriteAccess({
     fetchImpl,
