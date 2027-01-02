@@ -10683,6 +10683,7 @@
   "9f06f839d33cb550": ["More actions for ", ["name"]],
   "3d7bbc303ccd2dd1": "More actions",
   "5fc756f8de16e0cc": [["provider"], " is off for this environment. Turn it on there to install it or sign in."],
+  "8a33272f44619ec9": [["provider"], " is off."],
   "61441afa6ae2c9e4": "Turn on",
   "c21ed74734e70117": ["Show ", ["provider"], " in Usage"],
   "0faf99576edf98ea": "Add a text generator",

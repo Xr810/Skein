@@ -33,7 +33,7 @@ export function resolveThreadDetailsLimits(
   now: number,
 ): ThreadDetailsLimits | null {
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
-  if (!provider) return null;
+  if (!provider?.enabled) return null;
   const report = collectProviderUsageLimits(provider.instanceId, providers, sources, now, model);
   // Only this instance's data: the report keeps one instance per login, and any other entry may be
   // a different login or workspace, so fall back to the instance's own snapshot.

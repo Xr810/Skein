@@ -128,6 +128,18 @@ describe("resolveThreadDetailsLimits", () => {
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
   });
+
+  it("hides a disabled provider's leftover limits", () => {
+    expect(
+      resolveThreadDetailsLimits(
+        instanceId,
+        null,
+        [{ ...claudeInstance(limitsAt(40)), enabled: false }],
+        [],
+        now,
+      ),
+    ).toBeNull();
+  });
 });
 
 describe("orderedUsageWindows", () => {
