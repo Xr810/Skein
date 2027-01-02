@@ -38,6 +38,7 @@ import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { cn } from "../../lib/utils";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
+import { ProjectUsageButton } from "../usage/ProjectUsageButton";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
@@ -424,6 +425,7 @@ export function ThreadDetailsUsage({
           );
         })}
       </div>
+      <ProjectUsageButton projectRef={scopeProjectRef(environmentId, projectId)} />
     </ThreadDetailsSection>
   );
 }

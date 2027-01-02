@@ -1,6 +1,8 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ArrowRightIcon } from "lucide-react";
 import { useState } from "react";
+import { Button } from "../ui/button";
 import { useCompactionHistory } from "../../hooks/useCompactionHistory";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
@@ -11,8 +13,10 @@ import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle } from "../ui/popov
 
 export function ComposerContextMeter({
   usage,
+  onOpenUsage,
   threadRef,
 }: {
+  onOpenUsage: (() => void) | null;
   usage: ContextWindowSnapshot | null;
   threadRef: ScopedThreadRef | null;
 }) {
@@ -158,6 +162,23 @@ export function ComposerContextMeter({
               ))}
             </details>
           )}
+          {onOpenUsage ? (
+            <div className="border-t pt-2">
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="sm"
+                className="w-full justify-between"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenUsage();
+                }}
+              >
+                <T>View full project usage</T>
+                <ArrowRightIcon aria-hidden />
+              </Button>
+            </div>
+          ) : null}
         </div>
       </PopoverPopup>
     </Popover>

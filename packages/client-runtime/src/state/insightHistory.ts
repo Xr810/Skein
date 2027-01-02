@@ -8,14 +8,12 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -29,13 +27,13 @@ import type { InsightSource, InsightThread } from "../insights.ts";
 import { isMainChatThread } from "../operations/mainChat.ts";
 import { managedRelaySessionAtom } from "../relay/managedRelayState.ts";
 import { ManagedRelayDpopSigner } from "../relay/managedRelay.ts";
-import {
-  getInitialServerConfig,
-  isAuthorizationFailure,
-  request,
-  subscribe,
-} from "../rpc/client.ts";
+import { getInitialServerConfig, request } from "../rpc/client.ts";
 import { fetchEnvironmentBoundedThreadSnapshot } from "./boundedThreadSnapshotHttp.ts";
+import {
+  historyAccessDenied as denied,
+  readHistoryShells as readShells,
+  recoverHistoryRead as recover,
+} from "./historyShells.ts";
 import { EnvironmentQueryStore, persistQuery } from "./queryPersistence.ts";
 import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
 import { type createEnvironmentSessionAtoms, sessionDeniesScope } from "./session.ts";
@@ -107,19 +105,6 @@ type Page = {
 };
 type Window = { start: number; end: number; accountId: string | null; sessionId: string };
 const millis = DateTime.toEpochMillis;
-const denied = (cause: Cause.Cause<unknown>) =>
-  isAuthorizationFailure(cause) ||
-  sessionDeniesScope(AsyncResult.failure(cause), AuthOrchestrationReadScope);
-
-function recover<A, E, R>(read: Effect.Effect<A, E, R>) {
-  return read.pipe(
-    Effect.catchCauseIf(
-      (cause) => !Cause.hasInterruptsOnly(cause) && !denied(cause),
-      () => Effect.succeed(null),
-    ),
-  );
-}
-
 function describeModel(
   selection: ModelSelection,
   drivers: ReadonlyMap<string, string>,
@@ -291,26 +276,6 @@ export const readInsightThread = Effect.fn("Insights.readThread")(function* <E, 
   }
   return { messages: [...messages.values()], runs: intervals, tasks: [...tasks.values()], partial };
 });
-
-const readShells = () =>
-  Effect.all(
-    {
-      active: recover(
-        subscribe(methods.subscribeShell, { compactShell: true, compactIds: true }).pipe(
-          Stream.filter((item) => item.kind === "snapshot"),
-          Stream.runHead,
-          Effect.map((item) => Option.getOrNull(item)?.snapshot ?? null),
-          Effect.timeout("30 seconds"),
-        ),
-      ),
-      archived: recover(
-        request(methods.getArchivedShellSnapshot, { compactShell: true, compactIds: true }).pipe(
-          Effect.timeout("30 seconds"),
-        ),
-      ),
-    },
-    { concurrency: 2 },
-  );
 
 export function insightCandidates(
   { active, archived }: Effect.Success<ReturnType<typeof readShells>>,

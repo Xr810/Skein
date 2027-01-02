@@ -193,6 +193,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  Suspense,
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
@@ -375,6 +376,7 @@ import {
   useThreadCheckpointSummaries,
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
+import { ProjectUsageDialog } from "./usage/ProjectUsageButton";
 import { ComposerContextMeter } from "./chat/ComposerContextMeter";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
@@ -1392,6 +1394,7 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeProjectRef(activeThreadEnvironmentId, activeThreadProjectId)
       : null;
   const activeProject = useProject(activeProjectRef);
+  const [showProjectUsage, setShowProjectUsage] = useState(false);
   const canMoveWorkspace = useAtomValue(canMoveThreadWorkspaceAtom(environmentId));
   const workspacePath = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
   const missingPath = missingWorkspacePath(serverRuntime?.lastError);
@@ -4629,6 +4632,9 @@ export default function ChatView(props: ChatViewProps) {
                                 contextMeter={
                                   isServerThread ? (
                                     <ComposerContextMeter
+                                      onOpenUsage={
+                                        activeProjectRef ? () => setShowProjectUsage(true) : null
+                                      }
                                       usage={activeContextWindow}
                                       threadRef={routeThreadDetailRef}
                                     />
@@ -5120,6 +5126,15 @@ export default function ChatView(props: ChatViewProps) {
         worktreePath={activeThread?.worktreePath ?? null}
         onConfirm={onConfirmRevertStable}
       />
+      {showProjectUsage && activeProjectRef ? (
+        <Suspense fallback={null}>
+          <ProjectUsageDialog
+            projectRef={activeProjectRef}
+            onOpenThread={onOpenRelatedThreadStable}
+            onClose={() => setShowProjectUsage(false)}
+          />
+        </Suspense>
+      ) : null}
       {embedded ? null : <LinkPullRequestDialogHost />}
       {/* A side chat's files open over its parent. A workflow step's thread has no parent chat. */}
       {!activeThreadRef ||

@@ -2003,6 +2003,9 @@ it("shows composer capacity and provider limits without a discussion ranking", a
   await expect.element(page.getByText("25% used", { exact: true })).toBeVisible();
   await expect.element(page.getByText("750,000", { exact: true })).toBeVisible();
   await expect.element(page.getByText(/Compaction history/)).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "View full project usage" }).first())
+    .toBeVisible();
   await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Usage", exact: true }).first().click();
   await expect.element(page.getByText("73% left", { exact: true })).toBeVisible();

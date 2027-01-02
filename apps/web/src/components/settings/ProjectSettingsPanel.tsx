@@ -24,6 +24,8 @@ import {
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { ProjectUsageButton } from "../usage/ProjectUsageButton";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -618,6 +620,18 @@ function ProjectDetail({
               />
             </>
           ) : null}
+        </SettingsSection>
+        <SettingsSection id="project-usage" title={gt`Project usage`}>
+          {group.memberProjects.map((member) => (
+            <SettingsRow
+              key={member.physicalProjectKey}
+              title={member.environmentLabel ?? gt`Environment`}
+              description={member.workspaceRoot}
+              control={
+                <ProjectUsageButton projectRef={scopeProjectRef(member.environmentId, member.id)} />
+              }
+            />
+          ))}
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
