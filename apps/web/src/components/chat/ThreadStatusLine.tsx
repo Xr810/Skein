@@ -1,11 +1,13 @@
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
-import { InlineButton } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { ComposerBanner } from "./ComposerBanner";
 
 export function ThreadStatusLine(props: {
   readonly icon: ReactNode;
@@ -64,7 +66,8 @@ export function SnoozedThreadStatusLine(props: {
   );
 }
 
-export function SettledThreadStatusLine(props: {
+export function SettledThreadBanner(props: {
+  readonly canReply: boolean;
   readonly settledAt: string | null;
   readonly isUnsettling: boolean;
   readonly actionDisabled: boolean;
@@ -75,17 +78,43 @@ export function SettledThreadStatusLine(props: {
   const nowMinute = useNowMinute();
   const nowMs = Date.parse(`${nowMinute}:00.000Z`);
   return (
-    <ThreadStatusLine
-      icon={<CheckCircle2Icon />}
-      label={
-        props.settledAt
-          ? gt`Settled ${{ time: formatRelativeTimeLabel(props.settledAt, messages, nowMs) }}`
-          : gt({ context: "thread status" })`Settled`
-      }
-      clockMinute={nowMinute}
-      actionLabel={props.isUnsettling ? gt`Un-settling...` : gt`Un-settle`}
-      actionDisabled={props.actionDisabled}
-      onAction={props.onAction}
-    />
+    <ComposerBanner.Root
+      detached
+      density="spacious"
+      className="mb-2 group-has-data-[chat-composer-dictation-pill]/composer-stack:mb-14"
+    >
+      <ComposerBanner.Row className="items-start gap-x-2">
+        <ComposerBanner.Icon className="pt-0.5 [&>svg]:size-4">
+          <CheckCircle2Icon />
+        </ComposerBanner.Icon>
+        <ComposerBanner.Content className="flex-col items-start gap-0.5">
+          <Tooltip disabled={!props.settledAt}>
+            <TooltipTrigger render={<span className="text-sm/5 font-medium text-foreground" />}>
+              <T>This thread is resolved.</T>
+            </TooltipTrigger>
+            {props.settledAt ? (
+              <TooltipPopup>
+                {gt`Settled ${{ time: formatRelativeTimeLabel(props.settledAt, messages, nowMs) }}`}
+              </TooltipPopup>
+            ) : null}
+          </Tooltip>
+          {props.canReply ? (
+            <span className="text-muted-foreground text-sm/5 @max-[340px]:text-xs/5">
+              <T>Send a message to reopen it.</T>
+            </span>
+          ) : null}
+        </ComposerBanner.Content>
+        <ComposerBanner.Actions>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={props.actionDisabled}
+            onClick={props.onAction}
+          >
+            {props.isUnsettling ? gt`Reopening...` : gt`Reopen`}
+          </Button>
+        </ComposerBanner.Actions>
+      </ComposerBanner.Row>
+    </ComposerBanner.Root>
   );
 }

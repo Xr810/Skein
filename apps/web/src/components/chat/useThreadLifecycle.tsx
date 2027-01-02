@@ -72,11 +72,7 @@ import { vcsEnvironment } from "../../state/vcs";
 import { useChildThreadInputs, readThreadShell, waitForThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
-import {
-  SettledThreadStatusLine,
-  SnoozedThreadStatusLine,
-  ThreadStatusLine,
-} from "./ThreadStatusLine";
+import { SnoozedThreadStatusLine, ThreadStatusLine } from "./ThreadStatusLine";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -719,7 +715,15 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       )
     : null;
   const snoozedUntil = activeThreadShell?.snoozedUntil ?? null;
-  const settledAt = activeThreadShell?.settledAt ?? null;
+  const settledThread =
+    activeThreadSettled && !activeThreadSnoozed
+      ? {
+          settledAt: activeThreadShell.settledAt ?? null,
+          isUnsettling,
+          actionDisabled: !canTriageThread || isUnsettling,
+          onAction: handleUnsettleActiveThreadStable,
+        }
+      : null;
   const threadStatusLine = activeThreadSnoozed ? (
     limitRecoveryHoldsSnooze ? null : (
       <SnoozedThreadStatusLine
@@ -729,13 +733,6 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         onAction={() => void handleUnsnoozeActiveThreadStable()}
       />
     )
-  ) : activeThreadSettled ? (
-    <SettledThreadStatusLine
-      settledAt={settledAt}
-      isUnsettling={isUnsettling}
-      actionDisabled={!canTriageThread || isUnsettling}
-      onAction={() => void handleUnsettleActiveThreadStable()}
-    />
   ) : activeThreadWokeVisible ? (
     <ThreadStatusLine
       icon={<AlarmClockIcon />}
@@ -873,6 +870,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,
+    settledThread,
     threadStatusLine,
   };
 }

@@ -483,6 +483,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { observeResize } from "~/lib/observeResize";
+import { SettledThreadBanner } from "./chat/ThreadStatusLine";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
@@ -3006,6 +3007,7 @@ export default function ChatView(props: ChatViewProps) {
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,
+    settledThread,
     threadStatusLine,
     shortcuts: threadLifecycleShortcuts,
   } = useThreadLifecycle({
@@ -4569,6 +4571,12 @@ export default function ChatView(props: ChatViewProps) {
                         />
                       </div>
                     </div>
+                  ) : null}
+                  {settledThread ? (
+                    <SettledThreadBanner
+                      {...settledThread}
+                      canReply={composerMounted && canOperateThread && missingWorkspace === null}
+                    />
                   ) : null}
                   <div
                     ref={draftHeroComposerAnchorRef}
