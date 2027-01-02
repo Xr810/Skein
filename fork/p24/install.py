@@ -7,6 +7,7 @@ import shutil
 import subprocess
 
 from candidate import INITIAL_BASE, _git
+from maintenance import BRANCH
 from update import HOME, ROOT, STATE, configured, digest, installed, save
 
 LABEL = "com.max.skein-p24"
@@ -19,7 +20,7 @@ def install():
     folder.mkdir(parents=True, exist_ok=True)
     source = ROOT / "source"
     if not source.exists():
-        _git(ROOT, "clone", "--single-branch", "--no-tags", "-b", "auto-main-chat",
+        _git(ROOT, "clone", "--single-branch", "--no-tags", "-b", BRANCH,
              "https://github.com/Xr810/Skein.git", str(source))
     _git(source, "merge-base", "--is-ancestor", BASE, "HEAD")
     if not STATE.exists():
@@ -35,7 +36,7 @@ def install():
                 raise RuntimeError(f"Unexpected frontend: {file}")
         save(dict(directory=str(active), status="current",
                   current=dict(release=release, head=BASE, digest=digest(active))))
-    for name in ("candidate.py", "deploy.py", "update.py"):
+    for name in ("candidate.py", "deploy.py", "maintenance.py", "update.py"):
         shutil.copyfile(Path(__file__).with_name(name), folder / name)
     path = HOME / "Library/LaunchAgents" / (LABEL + ".plist")
     path.parent.mkdir(parents=True, exist_ok=True)

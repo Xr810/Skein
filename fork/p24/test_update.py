@@ -1,17 +1,22 @@
+import json
+import os
 import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import update
+import maintenance
+from candidate import _git
 
 
 class UpdateTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.active = self.root / "active"
+        self.root = Path(folder.name) / "updater"
+        self.root.mkdir()
+        self.active = self.root.parent / "active"
         self.old = dict(version="0.1.18", commit="a" * 12)
         self.new = dict(version="0.1.19", commit="b" * 12)
         self.state = dict(directory=str(self.active), status="current",
@@ -72,3 +77,52 @@ class UpdateTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             update.update(self.state, "check")
         self.stage.assert_not_called()
+
+    def test_cleanup_verifies_both_copies_before_forgetting_rollback(self):
+        self.installed.return_value = self.old
+        backup = self.root / "before-test-1234567890"
+        self.state.update(backup=str(backup), previous=dict(digest=self.frontend(backup, "prior")))
+        update.save(self.state)
+        with patch.object(update, "sweep", return_value={}):
+            update.cleanup(self.state, dry=True)
+            self.assertTrue(backup.exists())
+            (backup / "app.js").write_text("edited")
+            with self.assertRaises(RuntimeError):
+                update.cleanup(self.state)
+            (backup / "app.js").write_text("prior")
+            (self.active / "app.js").write_text("edited")
+            with self.assertRaises(RuntimeError):
+                update.cleanup(self.state)
+            self.assertTrue(backup.exists())
+            (self.active / "app.js").write_text("old")
+            update.cleanup(self.state)
+            self.assertFalse(backup.exists())
+            self.assertNotIn("backup", json.loads(update.STATE.read_text()))
+            self.assertEqual((self.active / "app.js").read_text(), "old")
+
+    def test_reclaim_only_unused_ignored_installs_in_owned_repos(self):
+        root = self.root.resolve()
+        repo = root / "source"
+        repo.mkdir()
+        _git(repo, "init", "-b", "auto-main-chat")
+        _git(repo, "remote", "add", "origin", "https://github.com/Xr810/Skein")
+        (repo / ".gitignore").write_text("node_modules/\n.env\n")
+        (repo / "package.json").write_text("{}")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "initial")
+        modules = repo / "node_modules"
+        modules.mkdir()
+        (repo / ".env").write_text("local")
+        with patch.object(maintenance, "open_paths", return_value=set()) as opened:
+            self.assertEqual(maintenance.sweep(root)["dependency_dirs"], 0)
+            os.utime(modules, (1, 1))
+            opened.return_value = {str(modules / "file")}
+            self.assertEqual(maintenance.sweep(root)["dependency_dirs"], 0)
+            opened.return_value = set()
+            self.assertEqual(maintenance.sweep(root, dry=True)["dependency_dirs"], 1)
+            self.assertTrue(modules.exists())
+            self.assertEqual(maintenance.sweep(root)["dependency_dirs"], 1)
+            self.assertFalse(modules.exists())
+            self.assertEqual((repo / ".env").read_text(), "local")
+            modules.symlink_to(root, target_is_directory=True)
+            self.assertEqual(maintenance.sweep(root)["dependency_dirs"], 0)

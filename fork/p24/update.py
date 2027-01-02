@@ -12,9 +12,11 @@ import struct
 import subprocess
 import tempfile
 import traceback
+from datetime import datetime, timezone
 
 from candidate import VERSION, _git, _number, prepare
 from deploy import deploy, rollback, validate
+from maintenance import BRANCH, sweep
 
 HOME = Path.home()
 ROOT = HOME / "Developer/Skein-AutoUpdate"
@@ -109,9 +111,9 @@ def build(repo):
 
 def stage(release, repo):
     source = ROOT / "source"
-    if _git(source, "status", "--porcelain") or _git(source, "branch", "--show-current") != "auto-main-chat":
+    if _git(source, "status", "--porcelain") or _git(source, "branch", "--show-current") != BRANCH:
         raise RuntimeError("Unexpected source checkout")
-    _git(source, "fetch", "--no-tags", "https://github.com/Xr810/Skein.git", "refs/heads/auto-main-chat")
+    _git(source, "fetch", "--no-tags", "https://github.com/Xr810/Skein.git", "refs/heads/" + BRANCH)
     _git(source, "merge", "--ff-only", "FETCH_HEAD")
     try:
         head = prepare(source, repo, **release)
@@ -130,12 +132,77 @@ def stage(release, repo):
     return result
 
 
+def cleanup(state, dry=False):
+    if state["status"] != "current" or state.get("error"):
+        return
+    active = Path(state["directory"])
+    current = state["current"]
+    if configured() != str(active) or installed() != current["release"]:
+        return
+    if active.parent != ROOT.parent or active == ROOT:
+        raise RuntimeError("Unexpected active frontend location")
+
+    # A second manual deployment can replace the backup pointer between checks.
+    targets = {p for p in ROOT.glob("before-*")
+               if re.fullmatch(r"before-[a-zA-Z0-9_-]+-[a-f0-9]{10,40}", p.name)}
+    run = Path(state["run"]) if state.get("run") else None
+    if run and run.parent == ROOT and re.fullmatch(r"v\d+\.\d+\.\d+-[a-z0-9_]{8}", run.name):
+        if state.get("candidate") == current and state.get("backup") == str(run / "backup"):
+            targets.update([run / "dist", run / "backup"])
+    if targets and digest(active) != current["digest"]:
+        raise RuntimeError("Installed frontend changed, retaining backups")
+    backup = Path(state["backup"]) if state.get("backup") else None
+    for path in targets:
+        if not path.exists() and not path.is_symlink():
+            continue
+        if path == backup:
+            if digest(path) != state["previous"]["digest"]:
+                raise RuntimeError("Unexpected backup contents")
+        elif path.name == "dist":
+            if digest(path) != current["digest"]:
+                raise RuntimeError("Unexpected staged build")
+        else:
+            validate(path)
+            if {p.name for p in path.iterdir()} != {p.name for p in active.iterdir()}:
+                raise RuntimeError(f"Unexpected backup layout: {path}")
+    if json.loads(STATE.read_text()) != state or configured() != str(active) or installed() != current["release"]:
+        raise RuntimeError("Deployment changed during cleanup")
+    report = dict(at=datetime.now(timezone.utc).isoformat(), dry=dry,
+                  frontend_copies=sum(p.exists() for p in targets))
+    if dry:
+        print(json.dumps(dict(report, **sweep(ROOT, dry=True, active_run=run))))
+        return
+    for path in targets:
+        if path.exists():
+            shutil.rmtree(path)
+            print(f"Removed verified frontend copy: {path}", flush=True)
+    if backup in targets:
+        for key in ("previous", "backup", "run", "candidate"):
+            state.pop(key, None)
+        save(state)
+    if run and run / "dist" in targets and run.is_dir() and not any(run.iterdir()):
+        run.rmdir()
+    try:
+        report.update(sweep(ROOT, active_run=run))
+    except Exception as exc:
+        report["error"] = str(exc)[:500]
+        raise
+    finally:
+        encoded = json.dumps(report, ensure_ascii=False)
+        print(encoded, flush=True)
+        temp = ROOT / "cleanup.tmp"
+        temp.write_text(encoded + "\n")
+        temp.replace(ROOT / "cleanup.json")
+
+
 def update(state, action):
     active = Path(state["directory"])
     if configured() != str(active):
         print("Custom frontend disabled or changed, skipping.")
         return
     if action == "rollback":
+        if not state.get("backup"):
+            raise RuntimeError("No retained frontend backup")
         backup = Path(state["backup"])
         if (digest(active) != state["current"]["digest"]
                 or digest(backup) != state["previous"]["digest"] or running()):
@@ -181,19 +248,22 @@ def update(state, action):
     state.update(previous=state["current"], current=state["candidate"],
                  backup=str(backup), status="current")
     save(state)
-    notify("Skein 已升级到 " + release["version"] + "，旧版已备份。")
+    notify("Skein 已升级到 " + release["version"] + "。")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", nargs="?", default="check",
-                        choices=["check", "retry", "rollback", "status"])
+                        choices=["check", "retry", "rollback", "status", "cleanup", "preview"])
     args = parser.parse_args()
     with (ROOT / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = json.loads(STATE.read_text())
         if args.action == "status":
             print(STATE.read_text())
+            return
+        if args.action in ("cleanup", "preview"):
+            cleanup(state, dry=args.action == "preview")
             return
         try:
             update(state, args.action)
@@ -203,6 +273,7 @@ def main():
                 save(state)
                 notify("自动更新暂停，请检查 Skein-AutoUpdate 日志。")
             raise
+        cleanup(state)
 
 
 if __name__ == "__main__":
