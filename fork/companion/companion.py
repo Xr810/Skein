@@ -120,7 +120,8 @@ def allowed(origin):
     if origin == "t3code://app":
         return True
     match = re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})", origin)
-    return bool(match and 0 < int(match[1]) <= 65535)
+    return bool(match and 0 < int(match[1]) <= 65535
+                and origin == os.environ.get("SKEIN_COMPANION_DEV_ORIGIN"))
 
 
 def first(query, key):
@@ -174,9 +175,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def authorized(self):
+    def authorized(self, read=False):
+        if len(self.headers.get_all("Authorization", [])) != 1:
+            return False
         auth = self.headers.get("Authorization", "")
-        expected = b"Bearer " + self.server.token.encode()
+        expected = b"Bearer " + (self.server.read_token if read else self.server.token).encode()
         return hmac.compare_digest(auth.encode(), expected)
 
     def read_json(self):
@@ -201,6 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         origins = self.headers.get_all("Origin", [])
         origin = self.headers.get("Origin")
         if (self.client_address[0] != HOST or len(origins) > 1
+                or self.headers.get_all("Host", []) != [f"{HOST}:{self.server.server_port}"]
                 or (origin is not None and not allowed(origin))):
             return self.reply(403, {"ok": False})
         if self.command == "OPTIONS":
@@ -208,6 +212,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         route = self.command, parsed.path
         query = parse_qs(parsed.query)
+        if (route in READ_ROUTES and route != ("GET", "/v1/health") and not origin
+                and not self.authorized(read=True) and not self.authorized()):
+            return self.reply(401, {"ok": False, "error": "read permission required"})
         if route in WRITE_ROUTES and not self.authorized():
             return self.reply(401, {"ok": False, "error": "write permission required"}, origin)
         if route not in READ_ROUTES and route not in WRITE_ROUTES and route != ("POST", "/v1/session"):
@@ -220,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             data.update(ok=True, api=API, version=VERSION, companion="running",
                         port=self.server.server_port)
         elif route == ("POST", "/v1/session"):
-            if not origin:
+            if not origin and not self.authorized():
                 return self.reply(403, {"ok": False})
             data = dict(token=self.server.token)
         elif route == ("POST", "/v1/restart"):
@@ -335,27 +342,32 @@ class Handler(BaseHTTPRequestHandler):
             data = dict(ok=True, record=record)
         elif route == ("POST", "/v1/manage/undo"):
             try:
-                data = store.undo()
+                scope = body_scope(self.read_json())
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                data = store.undo(scope["environment"], scope["project"], scope["cwd"])
             except ValueError as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
         elif route == ("POST", "/v1/manage/import"):
             try:
                 body = self.read_json()
-                if body.get("confirm") is not True and parsed.path != "/v1/memory/import":
-                    raise ValueError("import requires confirm")
-                if parsed.path == "/v1/memory/import" and body.get("confirm") is False:
+                if body.get("confirm") is not True:
                     raise ValueError("import requires confirm")
                 scope = body_scope(body)
                 if refuse_mismatch(scope):
                     return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
                 report = importer.confirm(scope["environment"], scope["project"], scope["cwd"],
-                                          body.get("items"), body.get("ids"))
+                                          body.get("items"), body.get("ids"),
+                                          project_only=bool(scope["callerCwd"]))
             except (ValueError, json.JSONDecodeError) as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
             data = dict(ok=True, **report)
         elif route == ("POST", "/v1/manage/import-undo"):
             try:
-                data = store.undo_import()
+                scope = body_scope(self.read_json())
+                if refuse_mismatch(scope):
+                    return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+                data = store.undo_import(scope["environment"], scope["project"], scope["cwd"])
             except ValueError as error:
                 return self.reply(400, {"ok": False, "error": str(error)}, origin)
         elif route == ("POST", "/v1/manage/extract-confirm"):
@@ -506,6 +518,7 @@ class Server(ThreadingHTTPServer):
         super().__init__((host, port), Handler)
         self.restart = threading.Event()
         self.token = secrets.token_urlsafe(32)
+        self.read_token = secrets.token_urlsafe(32)
 
 
 def serve():
@@ -515,6 +528,7 @@ def serve():
         print(f"Cannot bind {HOST}:{PORT}: {error}", flush=True)
         return 1
     with server:
+        save(HOME / "read-token", server.read_token.encode())
         save(HOME / "token", server.token.encode())
         print("ready", flush=True)
         # EOF on the private pipe also stops us if the watcher crashes.

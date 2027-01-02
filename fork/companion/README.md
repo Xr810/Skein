@@ -78,8 +78,8 @@ Skills aliases: `GET /v1/skills?cwd=&project=`, `GET /v1/skills/item?id=`,
 `POST /v1/skills/apply` with `{action, confirm:true, ...preview fields}`.
 Skill actions are `install`, `update`, `sync`, `disable`, `enable`, and `remove`.
 Inventory records source path, version, scope, and enabled state; missing
-values are `unknown`. Disable and enable reuse T3 `disabledSkills` and
-project overrides in `settings.json`. Writes preview target paths and
+values are `unknown`. Disable and enable are preview-only in Companion. The desktop client applies
+these changes through the official T3 settings command for the selected project or environment. Writes preview target paths and
 same-name conflicts first, keep user modifications, and removing a shared
 copy does not delete the original.
 P29 aliases: `GET /v1/benchmarks`, `GET /v1/feedback?task=`,

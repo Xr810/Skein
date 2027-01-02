@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -33,7 +34,7 @@ def detect():
         ["/bin/launchctl", "print", f"gui/{os.getuid()}/{BUNDLE}.service"],
         capture_output=True, text=True, timeout=3)
     service = job.returncode == 0 and bool(re.search(r"^\t?state = running$", job.stdout, re.M))
-    return bool(app), service
+    return bool(app and app != b"()"), service
 
 
 @contextmanager
@@ -69,6 +70,7 @@ class Watcher:
                 self.child.wait()
             self.child.stdout.close()
             self.child = None
+        (HOME / "read-token").unlink(missing_ok=True)
         (HOME / "token").unlink(missing_ok=True)
         self.record(companion="stopped")
 
@@ -88,6 +90,10 @@ class Watcher:
         self.child = subprocess.Popen(
             [sys.executable, "-B", str(Path(__file__).with_name("companion.py"))],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        if not select.select([self.child.stdout], [], [], 5)[0]:
+            self.stop()
+            self.record(lastError="Companion startup timed out")
+            return
         message = self.child.stdout.readline().decode(errors="replace").strip()
         if message != "ready":
             self.stop()

@@ -7,7 +7,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 
-from companion import API, HOME, HOST, MCP_COMMAND, PORT, VERSION, save
+from companion import API, HOME, HOST, MCP_COMMAND, PORT, VERSION, allowed, save
 
 LABEL = "com.max.skein-companion"
 DOMAIN = f"gui/{os.getuid()}"
@@ -51,6 +51,11 @@ def install():
     config = dict(Label=LABEL, RunAtLoad=True, KeepAlive=True, ProcessType="Background",
                   ProgramArguments=["/usr/bin/python3", "-B", str(ROOT / "watcher.py")],
                   StandardOutPath=log, StandardErrorPath=log)
+    dev_origin = os.environ.get("SKEIN_COMPANION_DEV_ORIGIN")
+    if dev_origin:
+        if not allowed(dev_origin):
+            raise SystemExit("Expected an exact HTTP loopback origin with a port")
+        config["EnvironmentVariables"] = {"SKEIN_COMPANION_DEV_ORIGIN": dev_origin}
     copies = {name: (source / name).read_bytes() for name in FILES}
     if not (ROOT / MARKER).exists() and any((ROOT / name).exists() for name in FILES):
         raise SystemExit(f"Refusing to overwrite unmanaged files in {ROOT}")
@@ -77,7 +82,8 @@ def status():
             health = json.loads(connection.getresponse().read(4096))
             if health.get("name") != "skein-companion" or health.get("api") != API:
                 raise ValueError("Unexpected service or incompatible API")
-            connection.request("GET", "/v1/status")
+            secret = (HOME / "read-token").read_text().strip()
+            connection.request("GET", "/v1/status", headers={"Authorization": "Bearer " + secret})
             result.update(json.loads(connection.getresponse().read(4096)))
         except (OSError, ValueError, AttributeError, TypeError, http.client.HTTPException) as error:
             if state.get("shouldRun") or not isinstance(error, ConnectionRefusedError):
@@ -112,6 +118,7 @@ def main():
                     (ROOT / name).unlink(missing_ok=True)
                 if not any(ROOT.iterdir()):
                     ROOT.rmdir()
+            (HOME / "read-token").unlink(missing_ok=True)
             (HOME / "token").unlink(missing_ok=True)
 
 

@@ -43,14 +43,14 @@ def number_field(value):
         return UNKNOWN
     if isinstance(value, bool):
         return UNKNOWN
-    if isinstance(value, (int, float)) and value == value:
+    if recommend.finite(value):
         return value
     if isinstance(value, str):
         try:
             parsed = float(value.strip())
         except ValueError:
             return UNKNOWN
-        if parsed == parsed:
+        if recommend.finite(parsed):
             return parsed
     return UNKNOWN
 
@@ -118,7 +118,7 @@ def read_json(path):
 
 
 def model_key(item):
-    for key in ("key", "model", "modelKey", "model_key"):
+    for key in ("key", "modelKey", "model_key", "model"):
         value = text_field(item.get(key) if isinstance(item, dict) else None)
         if value != UNKNOWN:
             return value
@@ -156,8 +156,6 @@ def public_feedback(record):
     completed = record.get("completed")
     if completed in (None, "", UNKNOWN):
         completed = success
-    if success in (None, "", UNKNOWN):
-        success = completed
     return dict(
         id=record.get("id"),
         task=unknown(record.get("task")),
@@ -165,6 +163,8 @@ def public_feedback(record):
         category=unknown(record.get("category") or record.get("taskType")),
         key=unknown(record.get("key") or record.get("model")),
         model=unknown(record.get("model") or record.get("key")),
+        providerInstanceId=unknown(record.get("providerInstanceId")),
+        childRunId=unknown(record.get("childRunId")),
         success=unknown(success),
         completed=unknown(completed),
         rework=unknown(record.get("rework")),
@@ -184,6 +184,12 @@ def public_recommendation(record):
     return dict(
         id=record.get("id"),
         taskType=unknown(record.get("taskType")),
+        task=unknown(record.get("task")),
+        childRunId=unknown(record.get("childRunId")),
+        choice=record.get("choice"),
+        alternativeTargets=record.get("alternativeTargets", []),
+        executedModel=unknown(record.get("executedModel")),
+        actualTarget=record.get("actualTarget"),
         suggested=unknown(record.get("suggested")),
         alternatives=record.get("alternatives") if isinstance(record.get("alternatives"), list) else [],
         reasons=record.get("reasons") if isinstance(record.get("reasons"), list) else [],
@@ -207,7 +213,12 @@ def benchmark_fingerprint(record):
 
 
 def feedback_fingerprint(record):
+    run = text_field(record.get("childRunId"))
+    if run != UNKNOWN:
+        return ("run", run)
     return (
+        text_field(record.get("providerInstanceId")),
+        str(record.get("completed")),
         text_field(record.get("task")),
         text_field(record.get("taskType") or record.get("category")),
         text_field(record.get("key") or record.get("model")),
@@ -249,15 +260,32 @@ def normalize_benchmark(item, origin):
 def normalize_feedback(item, origin):
     if not isinstance(item, dict):
         return None
-    success = bool_field(item.get("success") if item.get("success") not in (None, "") else item.get("completed"))
+    success = bool_field(item.get("success"))
+    instance = text_field(item.get("providerInstanceId") or item.get("instanceId"))
+    key = model_key(item)
+    model = text_field(item.get("model") or key)
+    selected = item.get("actualChoice")
+    if isinstance(selected, dict):
+        instance = text_field(selected.get("providerInstanceId") or selected.get("instanceId") or instance)
+        key = model_key(selected)
+        model = text_field(selected.get("model") or key)
+    elif text_field(selected) != UNKNOWN:
+        key = model = text_field(selected)
+    if "executedModel" in item:
+        actual = text_field(item["executedModel"])
+        if actual != model or actual == UNKNOWN:
+            key = actual
+        model = actual
     completed = bool_field(item.get("completed") if item.get("completed") not in (None, "") else item.get("success"))
     rework = bool_field(item.get("rework"))
     record = dict(
         task=text_field(item.get("task") or item.get("taskId") or item.get("task_id")),
         taskType=task_type(item),
         category=task_type(item),
-        key=model_key(item),
-        model=model_key(item),
+        key=key,
+        model=model,
+        providerInstanceId=instance,
+        childRunId=text_field(item.get("childRunId") or item.get("runId")),
         success=success,
         completed=completed,
         rework=rework,
@@ -397,22 +425,23 @@ def list_benchmarks(task_type_filter=None):
 
 
 def known_numbers(values):
-    found = [item for item in values if isinstance(item, (int, float)) and not isinstance(item, bool)]
+    found = [item for item in values if recommend.finite(item)]
     return found
 
 
 def summarize_task(records):
-    completed = [item for item in records if item.get("completed") is True or item.get("success") is True]
-    rework = [item for item in records if item.get("rework") is True]
+    def positives(field):
+        known = [item[field] for item in records if isinstance(item.get(field), bool)]
+        return sum(known) if known else UNKNOWN
     times = known_numbers([item.get("time") if item.get("time") != UNKNOWN else item.get("duration")
                            for item in records])
     usage = known_numbers([item.get("usage") for item in records])
     notes = [item.get("feedback") for item in records if item.get("feedback") not in (None, "", UNKNOWN)]
     return dict(
         count=len(records),
-        completed=len(completed) if records else UNKNOWN,
-        successes=len(completed) if records else UNKNOWN,
-        rework=len(rework) if records else UNKNOWN,
+        completed=positives("completed"),
+        successes=positives("success"),
+        rework=positives("rework"),
         time=sum(times) / len(times) if times else UNKNOWN,
         duration=sum(times) / len(times) if times else UNKNOWN,
         usage=sum(usage) / len(usage) if usage else UNKNOWN,
@@ -456,7 +485,23 @@ def record_feedback(confirm, payload):
     with LOCK:
         state = load_state()
         seen = {feedback_fingerprint(item) for item in state["feedback"]}
+        runs = {row["childRunId"]: row for row in state["recommendations"]
+                if row.get("childRunId") not in (None, UNKNOWN)}
         for item in items:
+            if not isinstance(item, dict):
+                continue
+            run = text_field(item.get("childRunId") or item.get("runId"))
+            prior = runs.get(run)
+            if prior:
+                item = dict(item)
+                if task_type(item) == UNKNOWN:
+                    item["taskType"] = prior["taskType"]
+                if not item.get("task") and not item.get("taskId"):
+                    item["task"] = prior["task"]
+                if "executedModel" not in item and prior.get("executedModel") not in (None, UNKNOWN):
+                    item["executedModel"] = prior["executedModel"]
+                if model_key(item) == UNKNOWN and "actualChoice" not in item:
+                    item["actualChoice"] = prior.get("actualTarget") or prior.get("actualChoice")
             record = normalize_feedback(item, item.get("source") or "manual")
             if not record:
                 continue
@@ -470,7 +515,7 @@ def record_feedback(confirm, payload):
             seen.add(key)
             written.append(public_feedback(record))
         dump_state(state)
-    return dict(ok=True, records=written, written=True)
+    return dict(ok=True, records=written, written=bool(written))
 
 
 def import_feedback_home(confirm):
@@ -528,8 +573,6 @@ def correct_feedback(confirm, record_id, fields):
             updates["key"] = updates["model"]
         if "success" in updates and "completed" not in updates:
             updates["completed"] = updates["success"]
-        if "completed" in updates and "success" not in updates:
-            updates["success"] = updates["completed"]
         if "time" in updates and "duration" not in updates:
             updates["duration"] = updates["time"]
         if "duration" in updates and "time" not in updates:
@@ -564,19 +607,24 @@ def ranking_benchmarks(rows):
     return found
 
 
-def ranking_feedback(rows):
+def ranking_feedback(rows, models=None):
     found = []
     for item in rows:
-        success = item.get("success")
-        if success == UNKNOWN:
-            success = item.get("completed")
-        if success not in (True, False):
-            continue
+        key = item.get("key") or item.get("model")
+        instance = item.get("providerInstanceId")
+        if models is not None:
+            matches = {model["key"] for model in models
+                       if (model["key"] == key or model.get("model") == key)
+                       and (instance in (None, UNKNOWN) or instance ==
+                            (model.get("providerInstanceId") or model.get("instanceId")))}
+            if len(matches) != 1:
+                continue
+            key = next(iter(matches))
         found.append(dict(
-            key=item.get("key") or item.get("model"),
+            key=key,
             category=item.get("category") or item.get("taskType"),
-            success=success is True,
-            rework=item.get("rework") is True,
+            success=item.get("success"),
+            rework=item.get("rework"),
             **({"costUsd": item.get("costUsd")} if recommend.finite(item.get("costUsd")) else {}),
         ))
     return found
@@ -584,24 +632,34 @@ def ranking_feedback(rows):
 
 def catalog(state, supplied=None):
     models = []
-    seen = set()
-    for item in supplied or []:
+    if not isinstance(supplied, (list, tuple)):
+        return models
+    for item in supplied:
         if not isinstance(item, dict):
             continue
         key = model_key(item)
-        if key == UNKNOWN or key in seen:
+        if key == UNKNOWN and isinstance(item.get("target"), dict):
+            key = model_key(item["target"])
+        if key == UNKNOWN:
             continue
-        seen.add(key)
-        usage = item.get("usage") if isinstance(item.get("usage"), dict) else None
-        load = item.get("load")
-        models.append(dict(key=key, label=text_field(item.get("label") or key),
-                           usage=usage, load=load if recommend.finite(load) else None))
-    for item in state["benchmarks"] + state["feedback"]:
-        key = model_key(item)
-        if key == UNKNOWN or key in seen:
-            continue
-        seen.add(key)
-        models.append(dict(key=key, label=key, usage=None, load=None))
+        model = {field: item[field] for field in (
+            "environmentId", "instanceId", "providerInstanceId", "driverKind", "model", "options",
+            "needsUsageAccess", "runtimeModes", "enabled", "available", "allowed", "canRunChildTask",
+            "projectEnabled", "disabled", "blocked", "constraints", "exhausted", "unavailable"
+        ) if field in item}
+        if isinstance(item.get("target"), dict):
+            model["target"] = {field: item["target"][field] for field in
+                               ("environmentId", "projectId", "providerInstanceId", "driverKind", "model", "options")
+                               if field in item["target"]}
+            for field in ("providerInstanceId", "model", "options"):
+                if field in model["target"]:
+                    if field in model and model[field] != model["target"][field]:
+                        model["blocked"] = True
+                    model.setdefault(field, model["target"][field])
+        model.update(key=key, label=text_field(item.get("label") or key),
+                     usage=item.get("usage") if isinstance(item.get("usage"), dict) else None,
+                     load=item.get("load") if recommend.finite(item.get("load")) else None)
+        models.append(model)
     return models
 
 
@@ -616,14 +674,11 @@ def comparison(task_type_filter, state):
     models = []
     for model, records in grouped.items():
         summary = summarize_task(records)
-        known = [item for item in records
-                 if item.get("completed") in (True, False) or item.get("success") in (True, False)]
-        successes = len([item for item in known
-                         if item.get("completed") is True or item.get("success") is True])
+        known = [item["success"] for item in records if isinstance(item.get("success"), bool)]
         models.append(dict(
             model=model,
             samples=summary["count"],
-            successRate=(successes / len(known)) if known else UNKNOWN,
+            successRate=(sum(known) / len(known)) if known else UNKNOWN,
             rework=summary["rework"],
             time=summary["time"],
             usage=summary["usage"],
@@ -649,11 +704,10 @@ def recommendations(task_type_filter=None, difficulty="normal", models=None, fix
     category = text_field(task_type_filter) if task_type_filter not in (None, "") else UNKNOWN
     catalog_models = catalog(state, models)
     benches = ranking_benchmarks(state["benchmarks"])
-    history = ranking_feedback(state["feedback"])
-    fallback = fixed_key or (catalog_models[0]["key"] if catalog_models else "")
+    history = ranking_feedback(state["feedback"], catalog_models)
     result = recommend.recommend_project_model(
         catalog_models, category if category != UNKNOWN else "",
-        difficulty=difficulty or "normal", fixed_key=fallback, manual_key=manual_key,
+        difficulty=difficulty or "normal", fixed_key=fixed_key, manual_key=manual_key,
         benchmarks=benches, feedback=history)
     choice = result.get("choice")
     records = [public_recommendation(item) for item in state["recommendations"]
@@ -663,6 +717,7 @@ def recommendations(task_type_filter=None, difficulty="normal", models=None, fix
         taskType=category,
         suggested=choice.get("key") if choice else UNKNOWN,
         choice=choice,
+        alternativeTargets=result.get("alternatives") or [],
         alternatives=[item.get("key") for item in result.get("alternatives") or []],
         reasons=result.get("reasons") or [],
         mode=result.get("mode") or UNKNOWN,
@@ -671,6 +726,17 @@ def recommendations(task_type_filter=None, difficulty="normal", models=None, fix
         comparison=comparison(category if category != UNKNOWN else None, state),
         dispatchChanged=False,
     )
+
+
+def target_snapshot(model):
+    if not model:
+        return None
+    snapshot = {key: model[key] for key in ("key", "environmentId", "projectId", "instanceId",
+                                             "providerInstanceId", "driverKind", "model", "options")
+                if key in model}
+    if isinstance(model.get("target"), dict):
+        snapshot["target"] = target_snapshot(model["target"])
+    return snapshot
 
 
 def record_recommendation(confirm, payload):
@@ -684,9 +750,18 @@ def record_recommendation(confirm, payload):
                                payload.get("models"), payload.get("fixedKey"),
                                payload.get("manualKey") if "manualKey" in payload else None)
     stamp = now()
-    actual = text_field(payload.get("actualChoice") or payload.get("choice") or payload.get("selected"))
+    selected = payload.get("actualChoice") or payload.get("choice") or payload.get("selected")
+    actual = model_key(selected) if isinstance(selected, dict) else text_field(selected)
+    run = text_field(payload.get("childRunId") or payload.get("runId"))
+    task_id = text_field(payload.get("task") or payload.get("taskId"))
     record = dict(
         id=uuid.uuid4().hex,
+        task=task_id,
+        childRunId=run,
+        executedModel=text_field(payload.get("executedModel")),
+        actualTarget=target_snapshot(selected) if isinstance(selected, dict) else None,
+        choice=target_snapshot(computed.get("choice")),
+        alternativeTargets=[target_snapshot(item) for item in computed.get("alternativeTargets", [])],
         taskType=task,
         suggested=computed.get("suggested"),
         alternatives=computed.get("alternatives") or [],
@@ -699,6 +774,19 @@ def record_recommendation(confirm, payload):
     )
     with LOCK:
         state = load_state()
+        for existing in state["recommendations"]:
+            if run != UNKNOWN:
+                duplicate = existing.get("childRunId") == run
+            else:
+                duplicate = all(existing.get(field) == record[field] for field in record
+                                if field not in ("id", "createdAt"))
+            if duplicate:
+                saved = public_recommendation(existing)
+                for field in ("suggested", "choice", "alternatives", "alternativeTargets",
+                              "reasons", "mode", "actualChoice"):
+                    computed[field] = saved[field]
+                computed.update(record=saved, written=False)
+                return computed
         if len(state["recommendations"]) >= MAX_RECORDS:
             raise ValueError("recommendation store is full")
         state["recommendations"].append(record)

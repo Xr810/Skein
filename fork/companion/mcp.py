@@ -2,9 +2,8 @@
 import json
 import os
 import sys
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from http.client import HTTPConnection, HTTPException
+from urllib.parse import urlencode, urlsplit
 
 import companion
 from companion import HOST, PORT, VERSION
@@ -282,43 +281,41 @@ TOOLS = (
 )
 
 
-def base_url():
-    return os.environ.get("SKEIN_COMPANION_URL") or f"http://{HOST}:{PORT}"
+def writable():
+    return os.environ.get("SKEIN_COMPANION_ALLOW_WRITE") == "1"
 
 
-def token():
-    try:
-        value = (companion.HOME / "token").read_text().strip()
-    except OSError:
-        return None
-    return value or None
+def available_tools():
+    return [tool for tool in TOOLS if tool["annotations"]["readOnlyHint"] or writable()]
 
 
 def http(method, path, body=None, write=False):
-    headers = {"Accept": "application/json"}
+    if write and not writable():
+        raise PermissionError("write permission required")
+    url = urlsplit(os.environ.get("SKEIN_COMPANION_URL") or f"http://{HOST}:{PORT}")
+    if url.scheme != "http" or url.hostname != HOST or not url.port:
+        raise ValueError("Companion requires loopback HTTP")
+    name = "token" if write else "read-token"
+    try:
+        secret = (companion.HOME / name).read_text().strip()
+    except OSError:
+        secret = ""
+    if not secret:
+        raise PermissionError("write permission required" if write else "read permission required")
+    headers = {"Accept": "application/json", "Authorization": "Bearer " + secret}
     data = None
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    if write:
-        secret = token()
-        if not secret:
-            raise PermissionError("write permission required")
-        headers["Authorization"] = "Bearer " + secret
-    request = Request(base_url() + path, data=data, headers=headers, method=method)
+    connection = HTTPConnection(HOST, url.port, timeout=3)
     try:
-        with urlopen(request, timeout=3) as response:
-            payload = response.read()
-            return response.status, json.loads(payload or b"null")
-    except HTTPError as error:
-        payload = error.read()
-        try:
-            parsed = json.loads(payload or b"null")
-        except ValueError:
-            parsed = {"ok": False, "error": error.reason}
-        return error.code, parsed
-    except URLError as error:
-        raise ConnectionError(str(error.reason) if error.reason else "companion unavailable")
+        connection.request(method, path, body=data, headers=headers)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read() or b"null")
+    except HTTPException as error:
+        raise ConnectionError("companion unavailable") from error
+    finally:
+        connection.close()
 
 
 def text_result(payload, is_error=False):
@@ -335,34 +332,47 @@ def caller_scope():
 
 def scoped_query(arguments, extra=None):
     environment, project, cwd = caller_scope()
-    requested_project = arguments.get("project")
-    requested_cwd = arguments.get("cwd")
-    requested_environment = arguments.get("environment")
-    if not requested_project and not requested_cwd and not requested_environment:
-        requested_cwd = cwd
-    payload = dict(project=requested_project, cwd=requested_cwd, environment=requested_environment,
-                   callerProject=project, callerCwd=cwd, callerEnvironment=environment)
+    scope = dict(environment=companion.store.normalize_environment(environment),
+                 project=companion.store.normalize_project(project),
+                 cwd=companion.store.normalize_cwd(cwd))
+    if not scope["cwd"] or not os.path.isdir(scope["cwd"]):
+        raise PermissionError("invalid caller cwd")
+    for key, expected in scope.items():
+        value = arguments.get(key)
+        if value in (None, ""):
+            continue
+        if not isinstance(value, str) or (companion.store.normalize_cwd(value)
+                                         if key == "cwd" else value.strip()) != expected:
+            raise PermissionError("scope mismatch")
+    payload = dict(scope, callerProject=scope["project"], callerCwd=scope["cwd"],
+                   callerEnvironment=scope["environment"])
     if extra:
         payload.update(extra)
     return {key: value for key, value in payload.items() if value not in (None, "")}
 
 
 def scoped_body(arguments):
-    environment, project, cwd = caller_scope()
-    body = dict(arguments)
-    body.pop("callerProject", None)
-    body.pop("callerCwd", None)
-    body.pop("callerEnvironment", None)
-    if not body.get("project") and not body.get("cwd") and not body.get("environment"):
-        body["cwd"] = cwd
-    body["callerProject"] = project
-    body["callerCwd"] = cwd
-    body["callerEnvironment"] = environment
-    return {key: value for key, value in body.items() if value not in (None, "")}
+    body = {key: value for key, value in arguments.items()
+            if key not in ("callerProject", "callerCwd", "callerEnvironment",
+                           "project", "cwd", "environment")}
+    body.update(scoped_query(arguments))
+    return body
 
 
 def call_tool(name, arguments):
     arguments = arguments if isinstance(arguments, dict) else {}
+    if not any(tool["name"] == name for tool in available_tools()):
+        if any(tool["name"] == name for tool in TOOLS):
+            raise PermissionError("write permission required")
+        raise KeyError(name)
+    if name == "companion_instructions_write":
+        target = companion.store.normalize_cwd(arguments.get("path"))
+        if not target or os.path.dirname(target) != scoped_query(arguments)["cwd"]:
+            raise PermissionError("scope mismatch")
+    if name == "companion_write":
+        if arguments.get("share") in ("global", "environment"):
+            raise PermissionError("use desktop management for shared writes")
+        arguments = dict(arguments, share=arguments.get("share") or "project")
     if name == "companion_status":
         status, health = http("GET", "/v1/health")
         _, manage = http("GET", "/v1/manage/status")
@@ -398,7 +408,7 @@ def call_tool(name, arguments):
         status, payload = http("POST", "/v1/manage/import", scoped_body(arguments), write=True)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     if name == "companion_import_undo":
-        status, payload = http("POST", "/v1/manage/import-undo", {}, write=True)
+        status, payload = http("POST", "/v1/manage/import-undo", scoped_body(arguments), write=True)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     if name == "companion_instructions":
         query = urlencode(scoped_query(arguments))
@@ -421,7 +431,7 @@ def call_tool(name, arguments):
         status, payload = http("POST", "/v1/manage/extract-confirm", scoped_body(arguments), write=True)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     if name == "companion_undo":
-        status, payload = http("POST", "/v1/manage/undo", {}, write=True)
+        status, payload = http("POST", "/v1/manage/undo", scoped_body(arguments), write=True)
         return text_result(payload, is_error=status != 200 or payload.get("ok") is False)
     if name == "companion_skills":
         query = urlencode(scoped_query(arguments))
@@ -501,7 +511,7 @@ def handle(message):
     if method == "ping":
         return reply(message_id, {})
     if method == "tools/list":
-        return reply(message_id, dict(tools=list(TOOLS)))
+        return reply(message_id, dict(tools=available_tools()))
     if method == "tools/call":
         name = params.get("name")
         try:

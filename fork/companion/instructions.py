@@ -16,7 +16,11 @@ def file_hash(text):
 
 def read_text(path):
     try:
-        data = Path(path).read_bytes()
+        path = Path(path)
+        if path.resolve() != path or not path.is_file():
+            return None
+        with path.open("rb") as file:
+            data = file.read(MAX_FILE)
     except OSError:
         return None
     if len(data) > MAX_FILE:

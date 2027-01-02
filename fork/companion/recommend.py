@@ -1,5 +1,7 @@
 """P20 model recommendation rules. Missing quota, price, and load stay unknown."""
-from datetime import datetime
+from datetime import datetime, timezone
+import math
+import time
 
 
 REASONS = (
@@ -9,7 +11,7 @@ REASONS = (
 
 
 def finite(value):
-    return isinstance(value, (int, float)) and value == value and value not in (True, False)
+    return type(value) is int or (type(value) is float and math.isfinite(value))
 
 
 def parse_date(value):
@@ -21,56 +23,81 @@ def parse_date(value):
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
-        return datetime.fromisoformat(text).timestamp() * 1000
-    except ValueError:
-        try:
-            return datetime.strptime(text[:10], "%Y-%m-%d").timestamp() * 1000
-        except ValueError:
-            return None
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp() * 1000
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def summarize_feedback(feedback):
     rows = [row for row in feedback if isinstance(row, dict)]
-    costs = []
-    for row in rows:
-        cost = row.get("costUsd")
-        if finite(cost) and cost >= 0:
-            costs.append(cost)
+    costs = [row["costUsd"] for row in rows if finite(row.get("costUsd")) and row["costUsd"] >= 0]
     return dict(
-        count=len(rows),
-        successes=sum(1 for row in rows if row.get("success") is True),
-        rework=sum(1 for row in rows if row.get("rework") is True),
+        count=sum(isinstance(row.get("success"), bool) for row in rows),
+        successes=sum(row.get("success") is True for row in rows),
+        rework_count=sum(isinstance(row.get("rework"), bool) for row in rows),
+        rework=sum(row.get("rework") is True for row in rows),
         costUsd=sum(costs) if costs else None,
     )
 
 
-def remaining_percent(model):
+def remaining_percent(model, now_ms=None):
     usage = model.get("usage") if isinstance(model, dict) else None
-    if not isinstance(usage, dict) or usage.get("stale") is True:
+    flags = ("stale", "unavailable", "needsUsageAccess", "exhausted", "blocked")
+    if not isinstance(usage, dict) or any(usage.get(flag) for flag in flags):
         return None
+    now_ms = time.time() * 1000 if now_ms is None else now_ms
+    checked = parse_date(usage.get("updatedAt") or usage.get("checkedAt"))
+    if checked is None or not -60_000 <= now_ms - checked < 900_000:
+        return None
+    if usage.get("resetsAt") is not None:
+        reset = parse_date(usage["resetsAt"])
+        if reset is None or reset <= max(now_ms, checked):
+            return None
     value = usage.get("remainingPercent")
-    return value if finite(value) else None
+    return value if finite(value) and 0 <= value <= 100 else None
+
+
+def eligible_models(models, disabled_keys):
+    now_ms = time.time() * 1000
+    unique = {}
+    for model in models or []:
+        if not isinstance(model, dict):
+            continue
+        key = model.get("key")
+        if not isinstance(key, str) or not key.strip() or key == "unknown" or key in disabled_keys:
+            continue
+        # Conflicting snapshots for one key cannot be resolved by input order.
+        if key in unique and unique[key] != model:
+            unique[key] = None
+        else:
+            unique[key] = model
+    return [model for model in unique.values() if model
+            and all(model.get(flag, True) is True for flag in
+                    ("enabled", "available", "allowed", "canRunChildTask", "projectEnabled"))
+            and not any(model.get(flag) for flag in
+                        ("disabled", "blocked", "constraints", "exhausted", "unavailable", "needsUsageAccess"))
+            and (remaining_percent(model, now_ms) or 0) > 0]
 
 
 def recommend_project_model(models, category, difficulty="normal", fixed_key="",
                             manual_key=None, benchmarks=None, feedback=None,
                             disabled_keys=None):
-    models = [item for item in (models or []) if isinstance(item, dict) and item.get("key")]
-    disabled = set(disabled_keys or [])
-    eligible = [item for item in models if item.get("key") not in disabled]
+    # fixed_key is retained for older callers. Only manual_key overrides evidence.
+    eligible = eligible_models(models, set(disabled_keys or []))
     benchmarks = [item for item in (benchmarks or []) if isinstance(item, dict)]
     feedback = [item for item in (feedback or []) if isinstance(item, dict)]
     difficulty = difficulty if difficulty in ("easy", "normal", "hard") else "normal"
 
     def finish(choice, mode, reasons):
         reasons = list(reasons)
-        if not choice:
+        if not choice and (not eligible or manual_key is not None):
             reasons.append("unavailable")
-        elif remaining_percent(choice) is None:
-            reasons.append("unknownQuota")
         return dict(
             choice=choice,
-            mode=mode if choice else "unavailable",
+            mode=mode,
             reasons=reasons,
             alternatives=[item for item in eligible if item is not choice],
         )
@@ -78,7 +105,6 @@ def recommend_project_model(models, category, difficulty="normal", fixed_key="",
     if manual_key is not None:
         return finish(next((item for item in eligible if item.get("key") == manual_key), None),
                       "manual", ["manual"])
-    fixed = next((item for item in eligible if item.get("key") == fixed_key), None)
     eligible_keys = {item.get("key") for item in eligible}
     groups = {}
     for row in benchmarks:
@@ -108,13 +134,12 @@ def recommend_project_model(models, category, difficulty="normal", fixed_key="",
     history = []
     for model in eligible:
         summary = summarize_feedback(by_model.get(model.get("key")) or [])
-        history.append(dict(model=model, count=summary["count"],
-                            successes=summary["successes"], rework=summary["rework"]))
+        history.append(dict(model=model, **summary))
     measured = bool(comparable) and len(comparable) >= 2
     candidates = [row for row in history
                   if (row["model"].get("key") in comparable if measured else row["count"] >= 3)]
     if len(candidates) < 2:
-        return finish(fixed, "fixed", ["insufficient"])
+        return finish(None, "manual", ["insufficient"])
     reasons = []
     finalists = list(candidates)
 
@@ -142,7 +167,7 @@ def recommend_project_model(models, category, difficulty="normal", fixed_key="",
         if measured:
             select("benchmark", lambda row: (comparable.get(row["model"].get("key")) or {}).get("score"))
         select("history", lambda row: row["successes"] / row["count"] if row["count"] >= 3 else None)
-        select("history", lambda row: -row["rework"] / row["count"] if row["count"] >= 3 else None)
+        select("history", lambda row: -row["rework"] / row["rework_count"] if row["rework_count"] >= 3 else None)
 
     def quota():
         select("quota", lambda row: remaining_percent(row["model"]))
@@ -158,7 +183,7 @@ def recommend_project_model(models, category, difficulty="normal", fixed_key="",
         price()
     select("load", lambda row: None if not finite(row["model"].get("load")) else -row["model"]["load"])
     if len(finalists) != 1:
-        return finish(fixed, "fixed", ["insufficient"])
+        return finish(None, "manual", ["insufficient"])
     unique = []
     for reason in reasons:
         if reason not in unique:

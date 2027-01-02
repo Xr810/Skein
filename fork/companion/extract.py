@@ -1,7 +1,19 @@
 """Extract memory candidates from authorized task text. Never writes by itself."""
+import hmac
+import json
 import re
+import secrets
 
 import store
+
+# A worker restart invalidates pending previews. Never trust candidate fields echoed by a model.
+PREVIEW_KEY = secrets.token_bytes(32)
+
+
+def preview_id(item):
+    payload = json.dumps(item, sort_keys=True).encode()
+    return hmac.digest(PREVIEW_KEY, payload, "sha256").hex()
+
 
 SECRET = re.compile(
     r"(?i)("
@@ -22,7 +34,7 @@ KIND_HINTS = (
 
 
 def authorized(flag):
-    return flag is True or flag == "true" or flag == 1
+    return flag is True
 
 
 def secret_hit(text):
@@ -60,6 +72,12 @@ def preview(text, authorized_flag=False, environment=None, project=None, cwd=Non
     environment = store.normalize_environment(environment)
     project = store.normalize_project(project)
     cwd = store.normalize_cwd(cwd)
+    if not project and not cwd:
+        raise ValueError("extract requires project or cwd")
+    if not isinstance(source, (str, type(None))) or secret_hit(source):
+        raise ValueError("invalid source")
+    text = re.sub(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+                  "-----BEGIN PRIVATE KEY-----", text, flags=re.S)
     candidates = []
     filtered = []
     seen = set()
@@ -70,14 +88,14 @@ def preview(text, authorized_flag=False, environment=None, project=None, cwd=Non
         if len(chunk) < 12:
             continue
         kind = guess_kind(chunk)
-        share = "global" if kind == "global_preference" else "project"
+        share = "project"
         key = store.fingerprint(kind, chunk, environment, project, cwd)
         if key in seen:
             continue
         seen.add(key)
-        candidates.append(dict(text=chunk[:store.MAX_TEXT], kind=kind, share=share,
-                               environment=environment, project=project, cwd=cwd,
-                               source=source or "extract"))
+        item = dict(text=chunk[:store.MAX_TEXT], kind=kind, share=share,
+                    environment=environment, project=project, cwd=cwd, source=source or "extract")
+        candidates.append(dict(item, previewId=preview_id(item)))
     return dict(ok=True, candidates=candidates, filtered=filtered, written=False)
 
 
@@ -86,13 +104,21 @@ def confirm(candidates, authorized_flag=False, environment=None, project=None, c
         raise ValueError("extract confirm requires authorization")
     if not isinstance(candidates, list) or not candidates:
         raise ValueError("extract confirm requires candidates")
+    if not store.normalize_project(project) and not store.normalize_cwd(cwd):
+        raise ValueError("extract requires project or cwd")
     cleaned = []
     skipped = []
     for item in candidates:
         if not isinstance(item, dict):
             continue
+        item = dict(item)
+        signature = item.pop("previewId", None)
+        if not isinstance(signature, str) or not hmac.compare_digest(signature.encode(), preview_id(item).encode()):
+            raise ValueError("candidate requires an unchanged preview")
         text = str(item.get("text") or "")
-        if secret_hit(text):
+        if not store.owned(item, environment, project, cwd) or item.get("share") != "project":
+            raise ValueError("candidate scope mismatch")
+        if not isinstance(item.get("source"), str) or secret_hit(item["source"]) or secret_hit(text):
             skipped.append(dict(reason="secret", text="[filtered]"))
             continue
         cleaned.append(item)

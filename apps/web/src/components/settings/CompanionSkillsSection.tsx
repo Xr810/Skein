@@ -1,6 +1,10 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
+import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { useProjects } from "../../state/entities";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -74,7 +78,11 @@ function skillWriteError(
 export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: boolean }) {
   const gt = useGT();
   const setting = useSearchableSetting();
-  const projects = useProjects();
+  const environmentId = usePrimaryEnvironmentId();
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const settings = usePrimarySettings();
+  const update = useUpdatePrimarySettings();
+  const projects = useProjects().filter((item) => item.environmentId === environmentId);
   const defaultProject = projects.find((project) => project.archivedAt == null) ?? projects[0];
   const [project, setProject] = useState(defaultProject?.id ?? "");
   const [cwd, setCwd] = useState(defaultProject?.workspaceRoot ?? "");
@@ -156,8 +164,45 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
       .finally(() => setBusy(false));
   };
 
+  const isSwitch = action === "disable" || action === "enable";
+  const projectTarget = projects.find((item) => item.id === project && item.workspaceRoot === cwd);
+  const validScope = projectTarget !== undefined || (!project && !cwd);
   const applyChange = () => {
-    if (!extrasReady || busy) return;
+    if (!extrasReady || busy || !confirmed || previewBlocked || !previewData) return;
+    if (isSwitch) {
+      const name = items.find((item) => item.id === selectedId)?.name;
+      if (!name || !environmentId || !canWrite || !validScope) return;
+      const disabled = action === "disable";
+      const others = settings.disabledSkills.filter(
+        (entry) => entry.toLowerCase() !== name.toLowerCase(),
+      );
+      const overrides =
+        (projectTarget && settings.projectSettingsOverrides[projectTarget.id]?.disabledSkills) ??
+        {};
+      const key =
+        Object.keys(overrides).find((entry) => entry.toLowerCase() === name.toLowerCase()) ?? name;
+      setBusy(true);
+      update(
+        projectTarget
+          ? {
+              projectSettingsOverrides: {
+                [projectTarget.id]: { disabledSkills: { ...overrides, [key]: disabled } },
+              },
+            }
+          : { disabledSkills: disabled ? [...others, name] : others },
+        {
+          onFailed: () => setBusy(false),
+          onSaved: () => {
+            setBusy(false);
+            setConfirmed(false);
+            setPreview({ phase: "idle" });
+            setSelectedId(null);
+            readSkills();
+          },
+        },
+      );
+      return;
+    }
     setBusy(true);
     void applyCompanionSkill({
       action,
@@ -201,7 +246,10 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
     detail.phase === "ready" && detail.view.state === "ready" ? detail.view.data : null;
   const previewView = preview.phase === "ready" ? preview.view : null;
   const previewData = previewView?.state === "ready" ? previewView.data : null;
-  const previewBlocked = previewData?.allowed === false;
+  const previewBlocked =
+    previewData?.allowed === false ||
+    (isSwitch &&
+      (!validScope || !canWrite || !items.some((item) => item.id === selectedId && item.name)));
   const canPreview =
     action === "install" ? path.trim().length > 0 || selectedId !== null : selectedId !== null;
 
@@ -234,7 +282,15 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                 <Input
                   size="sm"
                   value={project}
-                  onChange={(event) => setProject(event.target.value)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setProject(event.target.value);
+                    setConfirmed(false);
+                    setSelectedId(null);
+                    setPath("");
+                    detailGeneration.current++;
+                    setPreview({ phase: "idle" });
+                  }}
                   placeholder={gt`Project`}
                   aria-label={gt`Project`}
                 />
@@ -242,7 +298,15 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                   size="sm"
                   font="mono"
                   value={cwd}
-                  onChange={(event) => setCwd(event.target.value)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setCwd(event.target.value);
+                    setConfirmed(false);
+                    setSelectedId(null);
+                    setPath("");
+                    detailGeneration.current++;
+                    setPreview({ phase: "idle" });
+                  }}
                   placeholder={gt`Working directory`}
                   aria-label={gt`Working directory`}
                 />
@@ -284,7 +348,12 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                         {item.path}
                       </p>
                     ) : null}
-                    <Button size="xs" variant="ghost" onClick={() => openItem(item.id)}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => openItem(item.id)}
+                    >
                       <T>Inspect skill</T>
                     </Button>
                   </div>
@@ -342,6 +411,7 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
             <div className="space-y-2 px-3 pb-3 sm:px-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Select
+                  disabled={busy}
                   value={action}
                   onValueChange={(value) => {
                     if (!value) return;
@@ -364,6 +434,7 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                 <Input
                   size="sm"
                   font="mono"
+                  disabled={busy || isSwitch}
                   value={path}
                   onChange={(event) => {
                     setPath(event.target.value);
@@ -378,7 +449,7 @@ export function CompanionSkillsSection({ extrasReady }: { readonly extrasReady: 
                   size="sm"
                   variant="outline"
                   onClick={runPreview}
-                  disabled={busy || !canPreview}
+                  disabled={busy || !canPreview || (isSwitch && (!canWrite || !validScope))}
                 >
                   <T>Preview skill change</T>
                 </Button>

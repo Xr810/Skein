@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import tempfile
 import threading
 
 import store
@@ -196,7 +197,9 @@ def dir_hash(directory):
     except OSError:
         return None
     for path in entries:
-        if not path.is_file() or path.is_symlink():
+        if path.is_symlink():
+            return None
+        if not path.is_file():
             continue
         relative = str(path.relative_to(root)).replace(os.sep, "/")
         digest.update(relative.encode())
@@ -648,9 +651,9 @@ def preview(action, skill_id_value=None, path=None, cwd=None, project=None, harn
                     conflicts=[], keptOriginals=True, written=False,
                     officialSwitch=True)
     if action == "remove":
-        shared = skill.get("sharedCopy") is True
+        shared = skill.get("sharedCopy") is True and user_modified(copy) is False
         return dict(ok=True, action=action, skill=skill, name=skill["name"],
-                    targetPath=source_path,
+                    targetPath=source_path, allowed=shared,
                     targets=[dict(path=source_path, sharedCopy=shared,
                                   originalPath=skill.get("originalPath"),
                                   remove=shared)],
@@ -663,7 +666,7 @@ def preview(action, skill_id_value=None, path=None, cwd=None, project=None, harn
         if not copy:
             conflicts.append(dict(kind="not-a-shared-copy", path=source_path))
         return dict(ok=True, action=action, skill=skill, name=skill["name"],
-                    sourcePath=original, targetPath=source_path,
+                    sourcePath=original, targetPath=source_path, allowed=bool(copy) and modified is False,
                     targets=[dict(path=source_path, originalPath=original,
                                   userModified=modified,
                                   keepUserModifications=True)],
@@ -726,48 +729,6 @@ def remember_copy(name, original, copy_path, harness):
         return record
 
 
-def write_settings(mutator):
-    path = t3_userdata() / "settings.json"
-    data = t3_settings()
-    if data is None:
-        raise ValueError("official T3 settings unavailable")
-    mutator(data)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    store.save(path, json.dumps(data, indent=2).encode() + b"\n")
-    return str(path)
-
-
-def set_disabled(name, disabled, project=None, cwd=None):
-    switches = official_switches(project, cwd)
-    project_id = switches.get("projectId") if (project or cwd) else None
-
-    def mutate(data):
-        if project_id:
-            overrides = data.setdefault("projectSettingsOverrides", {})
-            if not isinstance(overrides, dict):
-                raise ValueError("official project overrides are unreadable")
-            entry = overrides.setdefault(project_id, {})
-            if not isinstance(entry, dict):
-                raise ValueError("official project overrides are unreadable")
-            skills = entry.setdefault("disabledSkills", {})
-            if not isinstance(skills, dict):
-                raise ValueError("official project skill switches are unreadable")
-            skills[name] = bool(disabled)
-            return
-        current = data.get("disabledSkills")
-        if current is None:
-            current = []
-        if not isinstance(current, list):
-            raise ValueError("official skill switches are unreadable")
-        lowered = name.lower()
-        next_list = [item for item in current if not (isinstance(item, str) and item.lower() == lowered)]
-        if disabled:
-            next_list.append(name)
-        data["disabledSkills"] = next_list
-
-    return write_settings(mutate)
-
-
 def apply(action, confirm=False, skill_id_value=None, path=None, cwd=None, project=None,
           harness=None, scope=None, target=None):
     if confirm is not True:
@@ -800,22 +761,31 @@ def apply(action, confirm=False, skill_id_value=None, path=None, cwd=None, proje
         copy = copy_record_for(report["skill"]["sourcePath"])
         if not copy:
             raise ValueError("update applies only to a shared copy")
-        if user_modified(copy) is True:
+        if user_modified(copy) is not False:
             report.update(written=False, keptUserModifications=True, keptOriginals=True)
             return report
         original = Path(copy["originalPath"])
         dest = Path(copy["copyPath"])
         if not (original / "SKILL.md").is_file():
             raise ValueError("original skill is missing")
-        shutil.rmtree(dest)
-        copy_skill(original, dest)
-        remember_copy(copy["name"], original, dest, copy.get("harness"))
+        with tempfile.TemporaryDirectory(dir=dest.parent) as staging:
+            replacement = copy_skill(original, Path(staging) / "new")
+            if user_modified(copy) is not False:
+                raise ValueError("shared skill changed during update")
+            previous = Path(staging) / "previous"
+            dest.rename(previous)
+            try:
+                replacement.rename(dest)
+                remember_copy(copy["name"], original, dest, copy.get("harness"))
+            except Exception:
+                if dest.exists():
+                    dest.rename(replacement)
+                previous.rename(dest)
+                raise
         report.update(written=True, keptOriginals=True, keptUserModifications=False)
         return report
     if action in ("disable", "enable"):
-        path_written = set_disabled(report["name"], action == "disable", project, cwd)
-        report.update(written=True, settingsPath=path_written)
-        return report
+        raise ValueError("Change skill switches through T3 settings")
     if action == "remove":
         skill = report["skill"]
         copy = copy_record_for(skill["sourcePath"])
@@ -828,6 +798,8 @@ def apply(action, confirm=False, skill_id_value=None, path=None, cwd=None, proje
         if original and os.path.realpath(dest) == os.path.realpath(original):
             raise ValueError("refusing to delete the original skill")
         if dest.exists():
+            if user_modified(copy) is not False:
+                raise ValueError("shared skill has local changes")
             shutil.rmtree(dest)
         with LOCK:
             state = load_copies()

@@ -22,7 +22,9 @@ KIND_MAP = {
 
 def read_json(path):
     try:
-        return json.loads(Path(path).read_text())
+        if path.resolve() != path or not path.is_file():
+            return None
+        return json.loads(path.read_text())
     except (OSError, ValueError):
         return None
 
@@ -125,11 +127,11 @@ def collect(environment=None, project=None, cwd=None, items=None):
     duplicates = []
     batch = set()
     for item in raw:
-        if environment and item.get("environment") and item["environment"] != environment:
+        if item.get("environment") and item["environment"] != environment:
             continue
-        if project and item.get("project") and item["project"] != project:
+        if item.get("project") and item["project"] != project:
             continue
-        if cwd and item.get("cwd") and item["cwd"] != cwd:
+        if item.get("cwd") and item["cwd"] != cwd:
             continue
         if not item.get("environment"):
             item["environment"] = environment
@@ -155,12 +157,16 @@ def preview(environment=None, project=None, cwd=None, items=None):
     return collect(environment, project, cwd, items)
 
 
-def confirm(environment=None, project=None, cwd=None, items=None, ids=None):
+def confirm(environment=None, project=None, cwd=None, items=None, ids=None, project_only=False):
     report = preview(environment, project, cwd, items)
     chosen = report["candidates"]
-    if ids:
+    if ids is not None:
+        if not isinstance(ids, list):
+            raise ValueError("expected import id list")
         wanted = {str(item).strip() for item in ids if str(item).strip()}
         chosen = [item for item in chosen if item.get("id") in wanted]
+    if project_only and any(item.get("share") not in ("project", "private") for item in chosen):
+        raise ValueError("use desktop management for shared imports")
     imported = store.apply_import(chosen, environment, project, cwd)
     report.update(imported=imported, originalsDeleted=False)
     return report

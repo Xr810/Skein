@@ -99,11 +99,11 @@ def scope_mismatch(project, cwd, caller_project=None, caller_cwd=None,
     current_project = normalize_project(caller_project)
     current_cwd = normalize_cwd(caller_cwd)
     current_environment = normalize_environment(caller_environment)
-    if current_project and wanted_project and current_project != wanted_project:
+    if current_project and current_project != wanted_project:
         return True
-    if current_cwd and wanted_cwd and current_cwd != wanted_cwd:
+    if current_cwd and current_cwd != wanted_cwd:
         return True
-    if current_environment and wanted_environment and current_environment != wanted_environment:
+    if current_environment and current_environment != wanted_environment:
         return True
     return False
 
@@ -115,10 +115,13 @@ def empty_state():
 def load_state():
     try:
         data = json.loads(store_path().read_text())
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return empty_state()
-    if not isinstance(data, dict):
-        return empty_state()
+    except (OSError, ValueError) as error:
+        raise ValueError("cannot read memory store") from error
+    if (not isinstance(data, dict) or not isinstance(data.get("records"), list)
+            or not all(isinstance(row, dict) for row in data["records"])):
+        raise ValueError("invalid memory store")
     records = data.get("records")
     journal = data.get("journal")
     last_import = data.get("lastImport")
@@ -170,23 +173,17 @@ def visible(record, environment=None, project=None, cwd=None):
     cwd = normalize_cwd(cwd)
     if share == "global":
         return True
-    if environment and rec_env and rec_env != environment:
+    if rec_env != environment:
         return False
     if share == "environment":
-        return not environment or not rec_env or rec_env == environment
-    if project and rec_project and rec_project != project:
-        return False
-    if share == "project":
-        if project and rec_project and rec_project != project:
-            return False
-        if cwd and rec_cwd and rec_cwd != cwd:
-            return False
-        return bool(project or cwd or rec_project or rec_cwd)
-    if cwd and rec_cwd and rec_cwd != cwd:
-        return False
-    if project and rec_project and rec_project != project:
-        return False
-    return bool(cwd or project or rec_cwd or rec_project)
+        return bool(rec_env)
+    return bool(rec_project or rec_cwd) and rec_project == project and rec_cwd == cwd
+
+
+def owned(record, environment, project, cwd):
+    return (normalize_environment(record.get("environment")) == normalize_environment(environment)
+            and normalize_project(record.get("project")) == normalize_project(project)
+            and normalize_cwd(record.get("cwd")) == normalize_cwd(cwd))
 
 
 def in_scope(record, project, cwd, environment=None):
@@ -260,9 +257,10 @@ def write(text, project=None, cwd=None, record_id=None, kind=None, environment=N
     cwd = normalize_cwd(cwd)
     kind = normalize_kind(kind, project, cwd)
     share = normalize_share(share, kind, project, cwd)
-    if share != "global" and kind != "global_preference":
-        if not environment and not project and not cwd:
-            raise ValueError("write requires a project or cwd scope")
+    if share == "environment" and not environment:
+        raise ValueError("environment sharing requires an environment")
+    if share in ("project", "private") and not (project or cwd):
+        raise ValueError("write requires a project or cwd scope")
     source = (source or "manual").strip() or "manual"
     stamp = now()
     with LOCK:
@@ -273,8 +271,7 @@ def write(text, project=None, cwd=None, record_id=None, kind=None, environment=N
             if existing:
                 if existing.get("deleted"):
                     raise ValueError("record is deleted")
-                if not visible(existing, environment or existing.get("environment"),
-                               project or existing.get("project"), cwd or existing.get("cwd")):
+                if not owned(existing, environment, project, cwd):
                     raise ValueError("record is outside the requested scope")
                 previous = dict(existing)
                 existing.update(kind=kind, text=body, environment=environment or existing.get("environment"),
@@ -307,7 +304,7 @@ def delete(record_id, project=None, cwd=None, environment=None):
         record = find_record(state, record_id)
         if not record:
             raise ValueError("record not found")
-        if (environment or project or cwd) and not visible(record, environment, project, cwd):
+        if (environment or project or cwd) and not owned(record, environment, project, cwd):
             raise ValueError("record not found")
         previous = dict(record)
         record["deleted"] = True
@@ -317,7 +314,16 @@ def delete(record_id, project=None, cwd=None, environment=None):
         return public_record(record)
 
 
-def undo():
+def check_undo_scope(state, ids, environment, project, cwd):
+    if not (environment or project or cwd):
+        return  # Desktop management may undo the last change across all scopes.
+    for record_id in ids:
+        record = find_record(state, record_id, include_deleted=True)
+        if not record or not owned(record, environment, project, cwd):
+            raise ValueError("undo outside the requested scope")
+
+
+def undo(environment=None, project=None, cwd=None):
     with LOCK:
         state = load_state()
         if not state["journal"]:
@@ -325,6 +331,8 @@ def undo():
         entry = state["journal"].pop()
         op = entry.get("op")
         record_id = entry.get("id")
+        check_undo_scope(state, entry.get("ids") if op == "import" else [record_id],
+                         environment, project, cwd)
         if op == "import":
             ids = set(entry.get("ids") or [])
             state["records"] = [item for item in state["records"] if item.get("id") not in ids]
@@ -397,19 +405,24 @@ def apply_import(candidates, environment=None, project=None, cwd=None):
             seen.add(key)
             ids.append(record["id"])
             imported.append(public_record(record))
+        if not ids:
+            return []
         state["lastImport"] = dict(ids=ids, createdAt=stamp)
         push_journal(state, dict(op="import", ids=ids))
         dump_state(state)
     return imported
 
 
-def undo_import():
+def undo_import(environment=None, project=None, cwd=None):
     with LOCK:
         state = load_state()
         last = state.get("lastImport")
         if not last or not last.get("ids"):
             raise ValueError("no import to undo")
         ids = set(last.get("ids") or [])
+        check_undo_scope(state, ids, environment, project, cwd)
+        if any(change.get("id") in ids for change in state["journal"]):
+            raise ValueError("undo later edits before removing this import")
         state["records"] = [item for item in state["records"] if item.get("id") not in ids]
         state["journal"] = [item for item in state["journal"] if item.get("op") != "import" or set(item.get("ids") or []) != ids]
         state["lastImport"] = None

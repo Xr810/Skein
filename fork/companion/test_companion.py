@@ -13,6 +13,8 @@ from unittest.mock import Mock, patch
 
 import companion
 import install
+import mcp
+import extract
 import skills
 import store
 import watcher
@@ -52,6 +54,7 @@ class Lifecycle(TemporaryHome):
         spawned = Mock(side_effect=lambda *a, **kw: Mock(**{
             "stdout.readline.return_value": b"ready\n", "poll.return_value": None}))
         self.patch(subprocess, "Popen", spawned)
+        self.patch(watcher.select, "select", Mock(return_value=([True], [], [])))
         self.patch(watcher, "detect", Mock(side_effect=[
             (True, False), (True, False), (False, True), (False, False),
             (True, False), (True, False)]))
@@ -71,6 +74,16 @@ class Lifecycle(TemporaryHome):
         agent.child.poll.return_value = 75
         agent.reconcile()
         self.assertEqual(spawned.call_count, 3)
+
+    def test_startup_timeout_cleans_up_worker(self):
+        with patch.object(watcher, "detect", return_value=(True, False)), \
+                patch.object(subprocess, "Popen") as spawned, \
+                patch.object(watcher.select, "select", return_value=([], [], [])):
+            agent = watcher.Watcher()
+            agent.reconcile()
+            self.assertIsNone(agent.child)
+            self.assertIn("timed out", agent.state["lastError"])
+            spawned.return_value.stdin.close.assert_called_once()
 
     def test_one_watcher(self):
         with watcher.lock():
@@ -150,6 +163,8 @@ class CompanionServer(TemporaryHome):
         self.addCleanup(self.server.shutdown)
 
     def request(self, path, method="GET", body=None, **headers):
+        if headers.pop("authenticated", True) and "Origin" not in headers:
+            headers.setdefault("Authorization", "Bearer " + self.server.read_token)
         conn = http.client.HTTPConnection(companion.HOST, self.port, timeout=3)
         payload = None if body is None else json.dumps(body)
         if payload is not None:
@@ -160,7 +175,7 @@ class CompanionServer(TemporaryHome):
             response = conn.getresponse()
             allowed_origin = headers.get("Origin")
             self.assertEqual(response.getheader("Access-Control-Allow-Origin"),
-                             None if response.status == 403 else allowed_origin)
+                             None if response.status == 403 and not companion.allowed(allowed_origin or "") else allowed_origin)
             return response.status, json.loads(response.read() or b"null")
         finally:
             conn.close()
@@ -184,7 +199,13 @@ class HTTP(CompanionServer):
             for path, method in (("session", "POST"), ("status", "GET"), ("health", "OPTIONS")):
                 self.assertEqual(self.request(path, method, Origin=origin)[0], 403)
         self.assertEqual(self.request("session", "POST")[0], 403)
-        for origin in ("http://localhost:5173", "http://127.0.0.1:3000", "t3code://app"):
+        self.assertEqual(self.request("manage/search?project=x", authenticated=False)[0], 401)
+        self.assertEqual(self.request("session", "POST", Origin="http://localhost:5173")[0], 403)
+        self.assertEqual(self.request("health", Host="untrusted.example")[0], 403)
+        with patch.dict(os.environ, SKEIN_COMPANION_DEV_ORIGIN="http://localhost:5173"):
+            self.assertEqual(self.request("session", "POST", Origin="http://localhost:5173")[0], 200)
+            self.assertEqual(self.request("session", "POST", Origin="http://localhost:5174")[0], 403)
+        for origin in ("t3code://app",):
             self.assertEqual(self.request("session", "OPTIONS", Origin=origin)[0], 204)
             self.assertEqual(self.request("session", "POST", Origin=origin),
                              (200, {"token": self.server.token}))
@@ -200,7 +221,7 @@ class HTTP(CompanionServer):
         with self.assertRaises(OSError):
             companion.Server(companion.HOST, self.port)
 
-    def test_manage_read_without_token(self):
+    def test_manage_read_with_read_token(self):
         status, payload = self.request("manage/status")
         self.assertEqual(status, 200)
         self.assertEqual(payload["ok"], True)
@@ -259,12 +280,17 @@ class MCP(TemporaryHome):
         self.server = companion.Server(companion.HOST, 0)
         self.addCleanup(self.server.server_close)
         companion.save(self.home / "token", self.server.token.encode())
+        companion.save(self.home / "read-token", self.server.read_token.encode())
         thread = threading.Thread(target=self.server.serve_forever)
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
         env = os.environ.copy()
         env["HOME"] = str(self.root)
+        for key in list(env):
+            if key.startswith("SKEIN_COMPANION_"):
+                del env[key]
+        env["SKEIN_COMPANION_PROJECT"] = "alpha"
         env["SKEIN_COMPANION_URL"] = f"http://{companion.HOST}:{self.server.server_port}"
         self.mcp = subprocess.Popen(
             [sys.executable, "-B", str(Path(__file__).with_name("mcp.py"))],
@@ -299,17 +325,28 @@ class MCP(TemporaryHome):
         self.mcp.stdin.flush()
         listed = self.rpc("tools/list", message_id=2)
         names = [tool["name"] for tool in listed["result"]["tools"]]
-        self.assertEqual(names, [
-            "companion_status", "companion_search", "companion_get", "companion_write",
-            "companion_delete", "companion_import_preview", "companion_import",
-            "companion_import_undo", "companion_instructions", "companion_instructions_diff",
-            "companion_instructions_write", "companion_extract", "companion_extract_confirm",
-            "companion_undo", "companion_skills", "companion_skill_get",
-            "companion_skill_preview", "companion_skill_apply",
-            "companion_benchmarks", "companion_benchmark_import_preview",
-            "companion_benchmark_import", "companion_feedback",
-            "companion_feedback_record", "companion_feedback_correct",
-            "companion_recommendations", "companion_recommendation_record"])
+        self.assertIn("companion_search", names)
+        self.assertIn("companion_recommendations", names)
+        self.assertNotIn("companion_write", names)
+        self.assertNotIn("companion_undo", names)
+        self.assertNotIn("companion_skill_apply", names)
+
+    def test_opt_in_write_and_scoped_undo(self):
+        with patch.dict(os.environ, SKEIN_COMPANION_ALLOW_WRITE="1",
+                        SKEIN_COMPANION_PROJECT="alpha", SKEIN_COMPANION_CWD=str(self.root),
+                        SKEIN_COMPANION_URL=f"http://127.0.0.1:{self.server.server_port}"):
+            created = mcp.call_tool("companion_write", {"text": "local decision"})
+            self.assertFalse(created["isError"])
+            record = created["structuredContent"]["record"]
+            self.assertEqual(record["project"], "alpha")
+            self.assertEqual(record["cwd"], str(self.root.resolve()))
+            self.assertFalse(mcp.call_tool("companion_undo", {})["isError"])
+            broad = mcp.call_tool("companion_import", dict(confirm=True, items=[
+                dict(text="should not be global", share="global")]))
+            self.assertTrue(broad["isError"])
+            store.write("other project", "beta", str(self.root))
+            self.assertTrue(mcp.call_tool("companion_undo", {})["isError"])
+            self.assertEqual(len(store.search("", "beta", str(self.root))), 1)
 
     def test_mcp_search_and_write_permission(self):
         cwd = str(self.root)
@@ -321,7 +358,7 @@ class MCP(TemporaryHome):
         self.assertEqual(body["results"][0]["text"], "known record")
         missed = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
             query="known", project="beta", cwd=cwd, callerProject="beta", callerCwd=cwd)), 4)
-        self.assertEqual(missed["result"]["structuredContent"]["results"], [])
+        self.assertTrue(missed["result"]["isError"])
         refused = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
             query="known", project="alpha", cwd=str(self.root / "other"))), 5)
         self.assertEqual(refused["result"]["isError"], True)
@@ -332,7 +369,6 @@ class MCP(TemporaryHome):
             query="known", project="alpha", cwd=str(self.root / "other"),
             callerProject="alpha", callerCwd=str(self.root / "other"))), 7)
         self.assertEqual(spoofed["result"]["isError"], True)
-        (self.home / "token").unlink()
         denied = self.rpc("tools/call", dict(name="companion_write", arguments=dict(
             text="nope", project="alpha", cwd=cwd)), 6)
         self.assertEqual(denied["result"]["isError"], True)
@@ -342,6 +378,12 @@ class MCP(TemporaryHome):
 class SharedMemory(CompanionServer):
     def auth(self):
         return "Bearer " + self.server.token
+
+    def test_unreadable_store_is_not_overwritten(self):
+        store.store_path().write_text("{")
+        with self.assertRaises(ValueError):
+            store.write("new text", project="alpha")
+        self.assertEqual(store.store_path().read_text(), "{")
 
     def test_scope_isolation(self):
         alpha = str(self.root / "alpha")
@@ -359,6 +401,9 @@ class SharedMemory(CompanionServer):
         texts = [item["text"] for item in hit[1]["results"]]
         self.assertEqual(hit[0], 200)
         self.assertEqual(texts, ["alpha decision"])
+        self.assertEqual(store.search("", "alpha", alpha), [])
+        self.assertEqual(store.search("", "alpha", environment="mac"), [])
+        self.assertEqual(store.search("", cwd=alpha, environment="mac"), [])
         miss = self.request("manage/search?q=decision&project=beta&cwd=" + quote(beta)
                             + "&environment=mac")
         self.assertEqual([item["text"] for item in miss[1]["results"]], ["beta decision"])
@@ -398,13 +443,13 @@ class SharedMemory(CompanionServer):
         cwd = str(self.root / "alpha")
         Path(cwd).mkdir()
         record = store.write("temporary decision", project="alpha", cwd=cwd, environment="mac")
-        found = self.request("manage/search?q=temporary&project=alpha&cwd=" + quote(cwd))
+        found = self.request("manage/search?q=temporary&project=alpha&environment=mac&cwd=" + quote(cwd))
         self.assertEqual(len(found[1]["results"]), 1)
         deleted = self.request("manage/delete", "POST", Authorization=self.auth(),
                                body=dict(id=record["id"], project="alpha", cwd=cwd,
                                          environment="mac"))
         self.assertEqual(deleted[0], 200)
-        miss = self.request("manage/search?q=temporary&project=alpha&cwd=" + quote(cwd))
+        miss = self.request("manage/search?q=temporary&project=alpha&environment=mac&cwd=" + quote(cwd))
         self.assertEqual(miss[1]["results"], [])
         gone = self.request("manage/get?id=" + record["id"] + "&project=alpha&cwd=" + quote(cwd))
         self.assertEqual(gone[0], 404)
@@ -438,11 +483,11 @@ class SharedMemory(CompanionServer):
         self.assertEqual(len(imported[1]["imported"]), 2)
         self.assertTrue((self.home / "records.json").exists())
         self.assertTrue(memory.exists())
-        found = self.request("manage/search?q=stage&project=alpha&cwd=" + quote(cwd))
+        found = self.request("manage/search?q=stage&project=alpha&environment=mac&cwd=" + quote(cwd))
         self.assertEqual(found[1]["results"][0]["kind"], "stage_summary")
         undone = self.request("manage/import-undo", "POST", Authorization=self.auth(), body={})
         self.assertEqual(undone[0], 200)
-        miss = self.request("manage/search?q=stage&project=alpha&cwd=" + quote(cwd))
+        miss = self.request("manage/search?q=stage&project=alpha&environment=mac&cwd=" + quote(cwd))
         self.assertEqual(miss[1]["results"], [])
         self.assertTrue(memory.exists())
         self.assertEqual(json.loads(memory.read_text())["items"][1]["text"], "stage one finished")
@@ -499,7 +544,7 @@ class SharedMemory(CompanionServer):
         self.assertEqual(preview[1]["written"], False)
         self.assertEqual(len(preview[1]["candidates"]), 1)
         self.assertTrue(preview[1]["filtered"])
-        self.assertEqual(self.request("manage/search?q=loopback&project=alpha&cwd=" + quote(cwd))[1]["results"], [])
+        self.assertEqual(self.request("manage/search?q=loopback&project=alpha&environment=mac&cwd=" + quote(cwd))[1]["results"], [])
         self.assertEqual(self.request("manage/extract-confirm", "POST", body=dict(
             confirm=True, authorized=True, candidates=preview[1]["candidates"],
             project="alpha", cwd=cwd))[0], 401)
@@ -508,8 +553,24 @@ class SharedMemory(CompanionServer):
                                            candidates=preview[1]["candidates"],
                                            project="alpha", cwd=cwd, environment="mac"))
         self.assertEqual(confirmed[0], 200)
-        found = self.request("manage/search?q=loopback&project=alpha&cwd=" + quote(cwd))
+        found = self.request("manage/search?q=loopback&project=alpha&environment=mac&cwd=" + quote(cwd))
         self.assertEqual(len(found[1]["results"]), 1)
+
+    def test_extract_rejects_scope_changes_and_untrusted_flags(self):
+        with self.assertRaises(ValueError):
+            extract.preview("A readable decision", "true", project="alpha")
+        item = extract.preview("Always prefer scoped data", True, project="alpha")["candidates"][0]
+        self.assertEqual(item["share"], "project")
+        for change in (dict(project="beta"), dict(share="global"), dict(environment="other"),
+                       dict(text="changed after preview")):
+            with self.assertRaises(ValueError):
+                extract.confirm([dict(item, **change)], True, project="alpha")
+        extract.confirm([item], True, project="alpha")
+        extract.confirm([item], True, project="alpha")
+        with self.assertRaises(ValueError):
+            store.undo_import(project="beta")
+        store.undo_import(project="alpha")
+        self.assertEqual(store.search("", "alpha"), [])
 
     def test_ui_aliases_and_kind_names(self):
         cwd = str(self.root / "alpha")
@@ -657,6 +718,13 @@ class Skills(CompanionServer):
         self.assertEqual(preview[1]["keptOriginals"], True)
         self.assertEqual(self.request("skills/apply", "POST", body=dict(
             action="remove", id=copied["id"], confirm=True))[0], 401)
+        note = copy / "local.txt"
+        note.write_text("keep")
+        refused = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+            action="remove", id=copied["id"], confirm=True))
+        self.assertEqual(refused[0], 400)
+        self.assertEqual(note.read_text(), "keep")
+        note.unlink()
         removed = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
             action="remove", id=copied["id"], confirm=True))
         self.assertEqual(removed[0], 200)
@@ -672,7 +740,7 @@ class Skills(CompanionServer):
         self.assertEqual(refused[1]["removed"], False)
         self.assertTrue(source.exists())
 
-    def test_disable_reuses_official_switch(self):
+    def test_switches_require_official_settings_command(self):
         userdata = self.seed()
         listed = self.request("skills")
         review = next(item for item in listed[1]["skills"]
@@ -683,19 +751,12 @@ class Skills(CompanionServer):
         self.assertEqual(preview[1]["targets"][0]["path"], str(userdata / "settings.json"))
         self.assertEqual(self.request("skills/apply", "POST", body=dict(
             action="disable", id=review["id"], confirm=True))[0], 401)
-        applied = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
-            action="disable", id=review["id"], confirm=True))
-        self.assertEqual(applied[0], 200)
-        settings = json.loads((userdata / "settings.json").read_text())
-        self.assertIn("review", settings["disabledSkills"])
-        disabled = next(item for item in self.request("skills")[1]["skills"]
-                        if item["id"] == review["id"])
-        self.assertEqual(disabled["enabled"], False)
-        enabled = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
-            action="enable", id=review["id"], confirm=True))
-        self.assertEqual(enabled[0], 200)
-        settings = json.loads((userdata / "settings.json").read_text())
-        self.assertNotIn("review", [name.lower() for name in settings["disabledSkills"]])
+        before = (userdata / "settings.json").read_bytes()
+        for action in ("disable", "enable"):
+            response = self.request("skills/apply", "POST", Authorization=self.auth(), body=dict(
+                action=action, id=review["id"], confirm=True))
+            self.assertEqual(response[0], 400)
+            self.assertEqual((userdata / "settings.json").read_bytes(), before)
 
 
 class Evals(CompanionServer):
@@ -807,17 +868,21 @@ class Evals(CompanionServer):
             success=True, rework=False, duration=10, usage=4))[0], 200)
         suggested = self.request("recommendations?taskType=code&difficulty=hard")
         self.assertEqual(suggested[0], 200)
-        self.assertEqual(suggested[1]["suggested"], "model-b")
-        self.assertIn("model-a", suggested[1]["alternatives"])
-        self.assertIn("benchmark", suggested[1]["reasons"])
+        self.assertEqual(suggested[1]["suggested"], "unknown")
+        self.assertEqual(suggested[1]["alternatives"], [])
         self.assertEqual(suggested[1]["actualChoice"], "unknown")
         self.assertEqual(suggested[1]["dispatchChanged"], False)
         self.assertEqual(self.request("recommendations", "POST", body=dict(
             confirm=True, taskType="code", actualChoice="model-a"))[0], 401)
         recorded = self.request("recommendations", "POST", Authorization=self.auth(), body=dict(
-            confirm=True, taskType="code", difficulty="hard", actualChoice="model-a"))
+            confirm=True, taskType="code", difficulty="hard", actualChoice="model-a",
+            models=[dict(key=key, model=key, providerInstanceId="test",
+                         usage=dict(updatedAt=store.now(), remainingPercent=50))
+                    for key in ("model-a", "model-b")]))
         self.assertEqual(recorded[0], 200)
         self.assertEqual(recorded[1]["record"]["suggested"], "model-b")
+        self.assertIn("model-a", recorded[1]["alternatives"])
+        self.assertIn("benchmark", recorded[1]["reasons"])
         self.assertEqual(recorded[1]["record"]["actualChoice"], "model-a")
         self.assertEqual(recorded[1]["record"]["dispatchChanged"], False)
         again = self.request("recommendations?taskType=code")
