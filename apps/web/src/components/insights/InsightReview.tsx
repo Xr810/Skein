@@ -43,6 +43,7 @@ import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { COLOR_COUNT, insightColor } from "./insightUi";
 
 const readExcerpt = createEnvironmentCommand(connectionAtomRuntime, {
   label: "insights:excerpt",
@@ -172,11 +173,25 @@ function ReviewPanel({
   }
 
   return (
-    <section className="space-y-3 border-b border-border pb-5 text-sm wrap-anywhere">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">
-          <T>Period review</T>
-        </h2>
+    <section
+      aria-label={gt`Period review`}
+      className="@container space-y-4 rounded-xl border border-border/60 bg-card p-4 text-sm wrap-anywhere sm:px-5"
+    >
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-medium">
+            <T>Period review</T>
+          </h2>
+          {current ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {period(current)} · {current.model} · {created(current)}
+            </p>
+          ) : focus ? (
+            <p className="mt-0.5 text-xs text-pretty text-muted-foreground">
+              {gt`Most active chat: ${{ title: focus.title || gt`Untitled chat` }} · ${{ share: new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(focus.messages.length / scope.total) }} of your messages`}
+            </p>
+          ) : null}
+        </div>
         {!configure && scope.total > 0 && (
           <Button
             size="sm"
@@ -195,17 +210,6 @@ function ReviewPanel({
           <T>Local storage failed. Changes may be lost when you leave.</T>
         </p>
       )}
-      {!current && focus && (
-        <div className="space-y-1.5">
-          <h3 className="text-xl font-medium tracking-tight">{focus.title || gt`Untitled chat`}</h3>
-          <p className="text-muted-foreground">
-            {gt`This chat in ${{ project: focus.project || gt`Ungrouped` }} accounted for ${{ share: new Intl.NumberFormat(locale, { style: "percent", maximumSignificantDigits: 3 }).format(focus.messages.length / scope.total) }} of your messages this period.`}
-          </p>
-          <Button size="xs" variant="link" onClick={() => openThread(focus)}>
-            <T>View conversation</T>
-          </Button>
-        </div>
-      )}
       {configure && (
         <ReviewForm
           scope={scope}
@@ -219,10 +223,7 @@ function ReviewPanel({
         />
       )}
       {current && (
-        <article className="space-y-3">
-          <div className="text-xs text-muted-foreground">
-            {period(current)} · {current.zone} · {created(current)} · {current.model}
-          </div>
+        <article className="space-y-6 border-t border-border/60 pt-5">
           <ReviewContent
             key={current.source.threadId}
             version={current}
@@ -721,15 +722,6 @@ function Draft({
   );
 }
 
-const palette = [
-  "bg-sky-500",
-  "bg-emerald-500",
-  "bg-violet-500",
-  "bg-amber-500",
-  "bg-rose-500",
-  "bg-teal-500",
-];
-
 function ReviewContent({
   version,
   openThread,
@@ -746,6 +738,8 @@ function ReviewContent({
   const { records, output, source, ignored } = version;
   const [deleting, setDeleting] = useState(false);
   const { total, rows } = reviewShares(version);
+  const color = (row: (typeof rows)[number], rank: number) =>
+    insightColor(row.label ? rank : COLOR_COUNT);
   const evidence = (refs: readonly number[]) => (
     <details className="text-xs text-muted-foreground">
       <summary className="cursor-pointer">
@@ -770,65 +764,71 @@ function ReviewContent({
   );
   return (
     <>
-      <h3 dir="auto" className="text-lg font-semibold">
-        {output.title}
-      </h3>
-      <p dir="auto" className="leading-relaxed">
-        {output.summary}
-      </p>
-      {evidence(output.refs)}
-      <div className="space-y-2">
-        <h4 className="font-medium">
-          <T>AI topics</T>
-        </h4>
-        <p className="text-xs text-muted-foreground">
-          <T>
-            Messages covered: <Var>{total}</Var> of <Var>{version.total}</Var>. Each thread has one
-            main topic. Excerpts: <Var>{version.excerpts}</Var>.
-          </T>
+      <div className="max-w-3xl space-y-2">
+        <h3 dir="auto" className="text-xl font-semibold tracking-tight text-balance">
+          {output.title}
+        </h3>
+        <p dir="auto" className="leading-relaxed text-pretty">
+          {output.summary}
         </p>
-        <div aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-full">
+        {evidence(output.refs)}
+      </div>
+      <div className="grid gap-x-10 gap-y-6 @3xl:grid-cols-2">
+        <div className="space-y-3">
+          <h4 className="text-xs text-muted-foreground">
+            <T>AI topics</T>
+          </h4>
+          <div aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-full">
+            {rows.map((row, i) => (
+              <div
+                key={row.refs[0]}
+                style={{ flexGrow: row.share * 100, backgroundColor: color(row, i) }}
+              />
+            ))}
+          </div>
           {rows.map((row, i) => (
-            <div
-              key={row.refs[0]}
-              className={row.label ? palette[i % palette.length] : "bg-muted-foreground/40"}
-              style={{ flexGrow: row.share * 100 }}
-            />
+            <div key={row.refs[0]} className="space-y-1 text-sm">
+              <div className="flex items-center gap-2">
+                <span
+                  className="size-2.5 shrink-0 rounded-xs"
+                  style={{ backgroundColor: color(row, i) }}
+                />
+                <bdi>{row.label ?? gt`Unclassified`}</bdi>
+                <span className="ms-auto shrink-0 tabular-nums">
+                  {row.count} ·{" "}
+                  {row.share.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })}
+                </span>
+              </div>
+              {row.detail && (
+                <p dir="auto" className="text-xs leading-relaxed text-muted-foreground">
+                  {row.detail}
+                </p>
+              )}
+              {evidence(row.refs)}
+            </div>
+          ))}
+          <p className="text-xs text-muted-foreground">
+            <T>
+              Messages covered: <Var>{total}</Var> of <Var>{version.total}</Var>. Each thread has
+              one main topic. Excerpts: <Var>{version.excerpts}</Var>.
+            </T>
+          </p>
+        </div>
+        <div className="space-y-4">
+          {output.observations.map((item) => (
+            <div key={item.detail} className="space-y-1">
+              <span className="text-xs text-muted-foreground">
+                {item.kind === "fact" ? gt`Observation` : gt`AI inference`}
+              </span>
+              <p dir="auto">{item.detail}</p>
+              {evidence(item.refs)}
+            </div>
           ))}
         </div>
-        {rows.map((row, i) => (
-          <div key={row.refs[0]} className="space-y-1 text-xs">
-            <div className="flex items-center gap-2">
-              <span
-                className={`size-2 shrink-0 rounded-full ${row.label ? palette[i % palette.length] : "bg-muted-foreground/40"}`}
-              />
-              <bdi>{row.label ?? gt`Unclassified`}</bdi>
-              <span className="ms-auto shrink-0 tabular-nums">
-                {row.count} ·{" "}
-                {row.share.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })}
-              </span>
-            </div>
-            {row.detail && (
-              <p dir="auto" className="text-muted-foreground">
-                {row.detail}
-              </p>
-            )}
-            {evidence(row.refs)}
-          </div>
-        ))}
       </div>
-      {output.observations.map((item) => (
-        <div key={item.detail} className="space-y-1">
-          <span className="text-xs font-medium">
-            {item.kind === "fact" ? gt`Observation` : gt`AI inference`}
-          </span>
-          <p dir="auto">{item.detail}</p>
-          {evidence(item.refs)}
-        </div>
-      ))}
       {output.suggestions.map((item, i) =>
         ignored.includes(i) ? null : (
-          <div key={item.detail} className="space-y-2 rounded-lg border border-border p-3">
+          <div key={item.detail} className="space-y-2 rounded-lg bg-foreground/4 p-4">
             <Draft
               suggestion={item}
               ignore={() => void save({ ...version, ignored: [...ignored, i] })}

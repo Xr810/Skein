@@ -4,12 +4,14 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatCount, formatPercent } from "@t3tools/shared/usageFormat";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useLocale, useMessages } from "gt-react";
+import { InfoIcon } from "lucide-react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { resolveHour12 } from "~/timestampFormat";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
 /** Validated categorical order. A color stays with its row when the sort changes. */
 export const INSIGHT_COLORS =
@@ -35,6 +37,18 @@ export function useInsightFormat() {
     longDay: (at: number) =>
       date(at, { weekday: "short", year: "numeric", month: "short", day: "numeric" }),
     month: (at: number) => date(at, { month: "short" }),
+    /** Both ends, with the year only where it is needed. */
+    dates: (from: number, to: number) => {
+      const year = new Date(from).getFullYear();
+      const plain = year === new Date(to).getFullYear() && year === new Date().getFullYear();
+      const options: Intl.DateTimeFormatOptions = {
+        month: "short",
+        day: "numeric",
+        ...(plain ? {} : { year: "numeric" }),
+      };
+      const [first, last] = [date(from, options), date(to, options)];
+      return first === last ? first : `${first} – ${last}`;
+    },
     longMonth: (at: number) => date(at, { year: "numeric", month: "short" }),
     time: (at: number) => date(at, { hour: "numeric", minute: "2-digit", hour12 }),
     hourOfDay: (hour: number) =>
@@ -49,17 +63,40 @@ export function useInsightFormat() {
 
 export function InsightSection({
   title,
+  info,
   aside,
   children,
 }: {
   readonly title: string;
+  /** How the figures are counted. */
+  readonly info?: ReactNode;
   readonly aside?: ReactNode;
   readonly children: ReactNode;
 }) {
+  const gt = useGT();
   return (
-    <section aria-label={title} className="space-y-5 border-t border-border/60 pt-8">
+    <section
+      aria-label={title}
+      className="@container min-w-0 space-y-5 rounded-xl border border-border/60 bg-card p-4 sm:p-5"
+    >
       <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-base font-medium text-foreground">{title}</h2>
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-sm font-medium text-foreground">{title}</h2>
+          {info ? (
+            <Popover>
+              <PopoverTrigger
+                openOnHover
+                render={<InlineButton tone="muted" />}
+                aria-label={gt`How this is counted`}
+              >
+                <InfoIcon className="size-3.5" aria-hidden />
+              </PopoverTrigger>
+              <PopoverPopup side="top" tooltipStyle>
+                <div className="max-w-72 leading-relaxed text-pretty">{info}</div>
+              </PopoverPopup>
+            </Popover>
+          ) : null}
+        </div>
         {aside}
       </div>
       {children}
@@ -68,7 +105,7 @@ export function InsightSection({
 }
 
 export function InsightFacts({ children }: { readonly children: ReactNode }) {
-  return <dl className="grid gap-x-10 sm:grid-cols-2">{children}</dl>;
+  return <dl className="grid gap-x-10 @lg:grid-cols-2">{children}</dl>;
 }
 
 export function InsightFact({
@@ -81,12 +118,33 @@ export function InsightFact({
   readonly note?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-4 border-b border-border/50 py-2.5 text-sm">
+    <div className="flex min-w-0 items-baseline justify-between gap-4 py-1.5 text-sm">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-right text-foreground tabular-nums">
+        {note ? <span className="me-2 text-xs text-muted-foreground">{note}</span> : null}
         {value}
-        {note ? <span className="ms-1.5 text-xs text-muted-foreground">{note}</span> : null}
       </dd>
+    </div>
+  );
+}
+
+/** A large figure that leads its card. */
+export function InsightFigure({
+  label,
+  value,
+  note,
+}: {
+  readonly label: string;
+  readonly value: ReactNode;
+  readonly note?: ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 truncate text-2xl font-semibold tracking-tight text-foreground">
+        {value}
+      </dd>
+      {note ? <dd className="mt-0.5 truncate text-xs text-muted-foreground">{note}</dd> : null}
     </div>
   );
 }
@@ -194,10 +252,10 @@ export function useRovingFocus(count: number, steps: { readonly x: number; reado
 
 const LEVELS = [
   "bg-foreground/5",
-  "bg-(--viz-1)/18",
-  "bg-(--viz-1)/35",
-  "bg-(--viz-1)/52",
-  "bg-(--viz-1)/72",
+  "bg-primary/25",
+  "bg-primary/50",
+  "bg-primary/75",
+  "bg-primary",
 ] as const;
 export const WEEK = [0, 1, 2, 3, 4, 5, 6] as const;
 export const HOURS = Array.from({ length: 24 }, (_, hour) => hour);

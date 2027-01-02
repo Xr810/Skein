@@ -27,7 +27,6 @@ import {
   insightColor,
   InsightFact,
   InsightFacts,
-  InsightNote,
   InsightSection,
   InsightThreads,
   useInsightFormat,
@@ -41,10 +40,10 @@ interface BreakdownRow {
   readonly value: number;
   readonly note?: string | null;
 }
-const SHORT_LIST = 6;
+const SHORT_LIST = 5;
 
 function Breakdown({
-  rows,
+  rows: all,
   format,
   detail,
 }: {
@@ -55,10 +54,12 @@ function Breakdown({
   const gt = useGT();
   const text = useInsightFormat();
   const [open, setOpen] = useState<string | null>(null);
-  const [all, setAll] = useState(false);
+  const [expandedList, setExpandedList] = useState(false);
+  const counted = all.filter(({ value }) => value > 0);
+  const rows = counted.length > 0 ? counted : all;
   const total = rows.reduce((sum, { value }) => sum + value, 0);
   const share = (value: number) => (total === 0 ? 0 : value / total);
-  const named = rows.filter(({ value }) => value > 0).slice(0, COLOR_COUNT);
+  const named = counted.slice(0, COLOR_COUNT);
   const other = total - named.reduce((sum, { value }) => sum + value, 0);
   const segments = [
     ...named,
@@ -68,36 +69,40 @@ function Breakdown({
   ];
   return (
     <div className="space-y-4">
-      <div aria-hidden className="flex h-3 gap-0.5">
-        {segments.map(({ key, label, color, value }) => (
-          <SharedTooltipTrigger
-            key={key}
-            label={`${label} · ${format(value)} · ${text.percent(share(value))}`}
-            render={
-              <div
-                className="h-full min-w-1 rounded-xs first:rounded-l-full last:rounded-r-full"
-                style={{ flex: `${share(value) * 100} 1 0`, backgroundColor: color }}
-              />
-            }
-          />
-        ))}
-      </div>
+      {segments.length > 1 ? (
+        <div aria-hidden className="flex h-2 gap-0.5">
+          {segments.map(({ key, label, color, value }) => (
+            <SharedTooltipTrigger
+              key={key}
+              label={`${label} · ${format(value)} · ${text.percent(share(value))}`}
+              render={
+                <div
+                  className="h-full min-w-1 rounded-xs first:rounded-l-full last:rounded-r-full"
+                  style={{ flex: `${share(value) * 100} 1 0`, backgroundColor: color }}
+                />
+              }
+            />
+          ))}
+        </div>
+      ) : null}
       <ul>
-        {(all ? rows : rows.slice(0, SHORT_LIST)).map((row) => {
+        {(expandedList ? rows : rows.slice(0, SHORT_LIST)).map((row) => {
           const expanded = open === row.key;
           return (
-            <li key={row.key} className="border-b border-border/50 last:border-b-0">
+            <li key={row.key}>
               <button
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setOpen(expanded ? null : row.key)}
-                className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm py-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                className="-mx-2 flex w-[calc(100%+1rem)] min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
-                <span
-                  aria-hidden
-                  className="size-2.5 shrink-0 rounded-xs"
-                  style={{ backgroundColor: row.color }}
-                />
+                {segments.length > 1 ? (
+                  <span
+                    aria-hidden
+                    className="size-2.5 shrink-0 rounded-xs"
+                    style={{ backgroundColor: row.color }}
+                  />
+                ) : null}
                 <span dir="auto" className="min-w-0 truncate text-foreground">
                   {row.label}
                 </span>
@@ -106,7 +111,7 @@ function Breakdown({
                 ) : null}
                 <span className="ms-auto flex shrink-0 items-center gap-3 tabular-nums">
                   {row.note ? (
-                    <span className="text-xs text-muted-foreground max-sm:hidden">{row.note}</span>
+                    <span className="text-xs text-muted-foreground @max-sm:hidden">{row.note}</span>
                   ) : null}
                   <span className="text-muted-foreground">{format(row.value)}</span>
                   <span className="w-10 text-right text-foreground">
@@ -121,14 +126,16 @@ function Breakdown({
                   />
                 </span>
               </button>
-              {expanded ? <div className="space-y-4 pb-5 sm:ps-5">{detail(row.key)}</div> : null}
+              {expanded ? (
+                <div className="space-y-4 pt-1 pb-4 @lg:ps-5">{detail(row.key)}</div>
+              ) : null}
             </li>
           );
         })}
       </ul>
       {rows.length > SHORT_LIST ? (
-        <Button size="xs" variant="ghost-muted" onClick={() => setAll(!all)}>
-          {all ? gt`Show fewer` : gt`Show all ${{ count: rows.length }}`}
+        <Button size="xs" variant="ghost-muted" onClick={() => setExpandedList(!expandedList)}>
+          {expandedList ? gt`Show fewer` : gt`Show all ${{ count: rows.length }}`}
         </Button>
       ) : null}
     </div>
@@ -352,6 +359,11 @@ export function InsightModels({
   return (
     <InsightSection
       title={gt`Models`}
+      info={
+        earlier !== null && sort === "messages" ? (
+          <T>Points compare each share of messages with the previous period.</T>
+        ) : null
+      }
       aside={
         <div className="flex flex-wrap items-center gap-1">
           <Select
@@ -394,11 +406,6 @@ export function InsightModels({
         format={sort === "runtime" ? text.duration : text.count}
         detail={detail}
       />
-      {earlier !== null && sort === "messages" ? (
-        <InsightNote>
-          <T>Points compare each share of messages with the previous period.</T>
-        </InsightNote>
-      ) : null}
     </InsightSection>
   );
 }

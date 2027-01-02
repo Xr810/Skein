@@ -15,6 +15,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   InsightFact,
   InsightFacts,
+  InsightFigure,
   InsightNote,
   InsightSection,
   useInsightFormat,
@@ -33,64 +34,74 @@ export function InsightCollaboration({
   const gt = useGT();
   const text = useInsightFormat();
   const stats = insightCollaboration(data);
-  const none = gt`No data`;
+  const facts = (
+    <>
+      <InsightFact label={gt`Agent time, added up`} value={text.duration(stats.runtime)} />
+      <InsightFact
+        label={gt`Agent time, overlaps once`}
+        value={text.duration(stats.mergedRuntime)}
+      />
+      {stats.mainModel === null ? null : (
+        <InsightFact label={gt`Usual main model`} value={text.model(stats.mainModel)} />
+      )}
+      {stats.childModel === null ? null : (
+        <InsightFact label={gt`Usual subagent model`} value={text.model(stats.childModel)} />
+      )}
+    </>
+  );
   return (
-    <InsightSection title={gt`Working with agents`}>
-      <InsightFacts>
-        <InsightFact label={gt`Delegated tasks`} value={text.count(stats.total)} />
-        <InsightFact
+    <InsightSection
+      title={gt`Working with agents`}
+      info={
+        <T>
+          Agent time includes any time a main agent spent waiting for its subagents. It measures
+          tasks running, not time you worked or saved.
+        </T>
+      }
+    >
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-5 @2xl:grid-cols-4">
+        <InsightFigure
+          label={gt`Delegated tasks`}
+          value={text.count(stats.total)}
+          note={stats.project === null ? null : text.project(stats.project[0])}
+        />
+        <InsightFigure
           label={gt`Completion rate`}
-          value={stats.completionRate === null ? none : text.percent(stats.completionRate)}
+          value={stats.completionRate === null ? "–" : text.percent(stats.completionRate)}
           note={
             stats.ended === 0
               ? null
               : gt`${{ done: stats.statuses.completed }} of ${{ ended: stats.ended }} ended`
           }
         />
-        <InsightFact
+        <InsightFigure
           label={gt`Average task`}
-          value={stats.averageDuration === null ? none : text.duration(stats.averageDuration)}
+          value={stats.averageDuration === null ? "–" : text.duration(stats.averageDuration)}
           note={stats.untimed > 0 ? gt`${{ count: stats.untimed }} without times` : null}
         />
-        <InsightFact
+        <InsightFigure
           label={gt`Most at once`}
           value={text.count(stats.peak.count)}
           note={stats.peak.at === null ? null : text.day(stats.peak.at)}
         />
-        <InsightFact label={gt`Agent time, added up`} value={text.duration(stats.runtime)} />
-        <InsightFact
-          label={gt`Agent time, overlaps once`}
-          value={text.duration(stats.mergedRuntime)}
-        />
-        {stats.mainModel === null ? null : (
-          <InsightFact label={gt`Usual main model`} value={text.model(stats.mainModel)} />
-        )}
-        {stats.childModel === null ? null : (
-          <InsightFact label={gt`Usual subagent model`} value={text.model(stats.childModel)} />
-        )}
-        {stats.project === null ? null : (
-          <InsightFact
-            label={gt`Delegates most`}
-            value={text.project(stats.project[0])}
-            note={gt`${{ count: stats.project[1] }} tasks`}
-          />
-        )}
-      </InsightFacts>
-      {stats.total > 0 ? (
-        <>
-          <TaskStatuses stats={stats} />
+      </dl>
+      {stats.pairs.length > 1 ? (
+        <div className="grid gap-x-10 gap-y-6 @3xl:grid-cols-2">
+          <div className="space-y-4">
+            <TaskStatuses stats={stats} />
+            <dl>{facts}</dl>
+          </div>
           <DelegationFlow pairs={stats.pairs} />
-        </>
-      ) : null}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {stats.total > 0 ? <TaskStatuses stats={stats} /> : null}
+          <InsightFacts>{facts}</InsightFacts>
+        </div>
+      )}
       {data.runs.length > 0 ? (
         <RunTimeline data={data} peakAt={stats.peak.at} openThread={openThread} />
       ) : null}
-      <InsightNote>
-        <T>
-          Agent time includes any time a main agent spent waiting for its subagents. It measures
-          tasks running, not time you worked or saved.
-        </T>
-      </InsightNote>
     </InsightSection>
   );
 }
@@ -109,7 +120,7 @@ function TaskStatuses({ stats }: { readonly stats: Collaboration }) {
   const shown = statuses.filter(({ key }) => stats.statuses[key] > 0);
   return (
     <div className="space-y-2.5">
-      <h3 className="text-sm font-medium text-foreground">
+      <h3 className="text-xs text-muted-foreground">
         <T>Task results</T>
       </h3>
       <div aria-hidden className="flex h-2 gap-0.5">
@@ -134,9 +145,9 @@ function TaskStatuses({ stats }: { readonly stats: Collaboration }) {
   );
 }
 
-const FLOW_PAIRS = 8;
-const NODE_GAP = 22;
-const FLOW_SIZE = 140;
+const FLOW_PAIRS = 6;
+const NODE_GAP = 18;
+const FLOW_SIZE = 84;
 
 /** Models on each side, joined by ribbons as thick as the number of tasks. */
 function DelegationFlow({ pairs }: { readonly pairs: Collaboration["pairs"] }) {
@@ -187,13 +198,13 @@ function DelegationFlow({ pairs }: { readonly pairs: Collaboration["pairs"] }) {
   );
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-medium text-foreground">
+      <h3 className="text-xs text-muted-foreground">
         <T>Who delegates to whom</T>
       </h3>
       <div aria-hidden className="flex gap-2.5" style={{ height }}>
         {names(from, "text-right")}
         <svg
-          className="h-full min-w-0 flex-1 text-(--viz-1)"
+          className="h-full min-w-0 flex-1 text-primary"
           viewBox={`0 0 100 ${height}`}
           preserveAspectRatio="none"
         >
@@ -223,7 +234,7 @@ function DelegationFlow({ pairs }: { readonly pairs: Collaboration["pairs"] }) {
         </svg>
         {names(to, "text-left")}
       </div>
-      <ul className="grid gap-x-10 text-xs sm:grid-cols-2">
+      <ul className="text-xs">
         {shown.map((pair, index) => (
           <li
             key={`${pair.from}:${pair.to}`}
@@ -251,7 +262,7 @@ function DelegationFlow({ pairs }: { readonly pairs: Collaboration["pairs"] }) {
 }
 
 const HOUR = 3_600_000;
-const LANE = 20;
+const LANE = 16;
 
 function RunTimeline({
   data,
@@ -286,7 +297,7 @@ function RunTimeline({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-foreground">
+        <h3 className="text-xs text-muted-foreground">
           <T>Timeline</T>
         </h3>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -343,8 +354,8 @@ function RunTimeline({
                     aria-label={label}
                     onClick={() => openThread(run.thread)}
                     className={cn(
-                      "absolute h-4 min-w-1 cursor-pointer rounded-sm outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-inset",
-                      run.child ? "bg-(--viz-2)" : "bg-(--viz-1)",
+                      "absolute h-3 min-w-1 cursor-pointer rounded-xs outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-inset",
+                      run.child ? "bg-primary/40" : "bg-primary",
                       run.running && "rounded-r-none border-r-3 border-foreground",
                     )}
                     style={{
@@ -368,11 +379,11 @@ function RunTimeline({
       </div>
       <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
         <li className="flex items-center gap-1.5">
-          <span aria-hidden className="size-2 rounded-xs bg-(--viz-1)" />
+          <span aria-hidden className="size-2 rounded-xs bg-primary" />
           <T>Main agent</T>
         </li>
         <li className="flex items-center gap-1.5">
-          <span aria-hidden className="size-2 rounded-xs bg-(--viz-2)" />
+          <span aria-hidden className="size-2 rounded-xs bg-primary/40" />
           <T>Subagent</T>
         </li>
         {running ? (

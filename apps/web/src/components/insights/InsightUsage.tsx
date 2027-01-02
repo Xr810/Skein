@@ -23,9 +23,11 @@ import { useState, useImperativeHandle, type RefObject } from "react";
 import { useUsage } from "../../state/usage";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
+import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { UsageProviderChart, type UsageChartMetric } from "../usage/UsageProviderChart";
 import { PROVIDER_PRESENTATION, providersWithUsage } from "../usage/usageProviders";
+import { InsightFact, InsightFacts, InsightFigure, InsightNote, InsightSection } from "./insightUi";
 
 interface Props extends Pick<InsightProps, "start" | "end" | "previousStart" | "previousEnd"> {
   refreshRef: RefObject<null | (() => void)>;
@@ -86,53 +88,69 @@ export function InsightUsage({
       ? data.hourly.map((row) => [row.hourStart, row] as const)
       : data.daily.map((row) => [row.day, row] as const),
   );
-  const figures = [
-    [gt`Processed tokens`, tokens(data.totalTokens)],
-    [
-      gt`Estimated API cost`,
-      data.costQuality.unpricedShare === 1 ? gt`Unavailable` : usd(data.costUsd),
-    ],
-    [gt`Uncached input`, tokens(data.uncachedInputTokens)],
-    [gt`Output tokens`, tokens(data.outputTokens)],
-    [gt`Cached input`, tokens(data.cachedInputTokens)],
-    [gt`Cache writes`, tokens(data.cacheCreationTokens)],
-    [gt`Cache hit rate`, inputs ? percent(data.cachedInputTokens / inputs) : gt`Unavailable`],
-    [gt`Cache savings`, formatCacheSavings(data.costQuality, messages, locale)],
+  const headline = [
+    { label: gt`Processed tokens`, value: tokens(data.totalTokens) },
+    {
+      label: gt`Estimated API cost`,
+      value: data.costQuality.unpricedShare === 1 ? "–" : usd(data.costUsd),
+    },
+    {
+      label: gt`Cache hit rate`,
+      value: inputs ? percent(data.cachedInputTokens / inputs) : "–",
+    },
+    { label: gt`Output tokens`, value: tokens(data.outputTokens) },
   ];
+  const attribution =
+    data.attributed > 0
+      ? gt`T3 Code sessions account for ${{ value: usd(data.attributed) }} of the reported API value. Other costs cannot be attributed to a project.`
+      : null;
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-        <h2 className="text-sm font-medium">
-          <T>Tokens and cost</T>
-        </h2>
-        <ToggleGroup
-          variant="segmented"
-          aria-label={gt`Usage metric`}
-          value={[metric]}
-          onValueChange={(values) => {
-            const value = values[0];
-            if (value === "tokens" || value === "cost") setMetric(value);
-          }}
-        >
-          <Toggle value="tokens">
-            <T>Tokens</T>
-          </Toggle>
-          <Toggle value="cost">
-            <T>Cost</T>
-          </Toggle>
-        </ToggleGroup>
-      </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        {filter.project ? (
+    <InsightSection
+      title={gt`Tokens and cost`}
+      info={
+        <div className="space-y-2">
+          <p>
+            <T>
+              Provider records may include other CLI sessions. API value is not your subscription
+              bill.
+            </T>
+          </p>
+          {data.records ? (
+            <p>
+              {gt`Provider-reported: ${{ reported: percent(data.costQuality.providerReportedShare) }} · Model pricing: ${{ estimated: percent(data.costQuality.modelPricedShare) }}`}
+            </p>
+          ) : null}
+          {attribution === null ? null : <p>{attribution}</p>}
+        </div>
+      }
+      aside={
+        <div className="flex items-center gap-3">
+          <Button size="xs" variant="ghost-muted" render={<Link to="/usage" />}>
+            <T>Usage</T>
+          </Button>
+          <ToggleGroup
+            aria-label={gt`Usage metric`}
+            value={[metric]}
+            onValueChange={(values) => {
+              const value = values[0];
+              if (value === "tokens" || value === "cost") setMetric(value);
+            }}
+          >
+            <Toggle value="tokens">
+              <T>Tokens</T>
+            </Toggle>
+            <Toggle value="cost">
+              <T>Cost</T>
+            </Toggle>
+          </ToggleGroup>
+        </div>
+      }
+    >
+      {filter.project ? (
+        <InsightNote>
           <T>Project attribution is unavailable. Showing all projects on the selected devices.</T>
-        ) : null}{" "}
-        <T>
-          Provider records may include other CLI sessions. API value is not your subscription bill.
-        </T>{" "}
-        <Link to="/usage" className="underline underline-offset-2">
-          <T>Usage</T>
-        </Link>
-      </p>
+        </InsightNote>
+      ) : null}
       {incomplete && !isPending ? (
         <p className="text-xs text-muted-foreground">
           <T>Some usage sources are missing or need access. Check Usage for details.</T>
@@ -144,20 +162,11 @@ export function InsightUsage({
         </p>
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {figures.map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="mt-1 text-lg tabular-nums">{value}</dd>
-              </div>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-5 @2xl:grid-cols-4">
+            {headline.map((figure) => (
+              <InsightFigure key={figure.label} {...figure} />
             ))}
           </dl>
-          <p className="text-xs text-muted-foreground">
-            {gt`Provider-reported: ${{ reported: percent(data.costQuality.providerReportedShare) }} · Model pricing: ${{ estimated: percent(data.costQuality.modelPricedShare) }}`}
-          </p>
-          {data.attributed > 0 ? (
-            <p className="text-xs text-muted-foreground">{gt`T3 Code sessions account for ${{ value: usd(data.attributed) }} of the reported API value. Other costs cannot be attributed to a project.`}</p>
-          ) : null}
           {missingPrices ? (
             <p className="text-xs text-muted-foreground">{gt`${{ share: percent(data.costQuality.unpricedShare) }} of records have no price. Costs include priced records only.`}</p>
           ) : null}
@@ -175,7 +184,7 @@ export function InsightUsage({
                 timeZone={input.timeZone}
                 hour12={hour12}
               />
-              <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
                 <span>{gt`Daily average: ${{ value: format(total / days.length) }}`}</span>
                 {peak ? (
                   <span>{gt`Peak: ${{ day: peak.day }} · ${{ value: format(peak[field]) }}`}</span>
@@ -188,8 +197,17 @@ export function InsightUsage({
               </div>
             </>
           )}
+          <InsightFacts>
+            <InsightFact label={gt`Uncached input`} value={tokens(data.uncachedInputTokens)} />
+            <InsightFact
+              label={gt`Cache savings`}
+              value={formatCacheSavings(data.costQuality, messages, locale)}
+            />
+            <InsightFact label={gt`Cached input`} value={tokens(data.cachedInputTokens)} />
+            <InsightFact label={gt`Cache writes`} value={tokens(data.cacheCreationTokens)} />
+          </InsightFacts>
           <details className="text-sm" onToggle={(event) => setDaily(event.currentTarget.open)}>
-            <summary className="cursor-pointer">
+            <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">
               {hours.length ? gt`Hourly usage` : gt`Daily usage`}
             </summary>
             {daily ? (
@@ -234,7 +252,7 @@ export function InsightUsage({
             ) : null}
           </details>
           <details className="text-sm">
-            <summary className="cursor-pointer">
+            <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">
               <T>Usage by model</T>
             </summary>
             <div className="mt-2 max-h-64 overflow-auto">
@@ -280,6 +298,6 @@ export function InsightUsage({
           </details>
         </>
       )}
-    </section>
+    </InsightSection>
   );
 }

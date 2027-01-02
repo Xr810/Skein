@@ -1,4 +1,5 @@
 import {
+  insightOverview,
   insightSeries,
   insightThreadsFor,
   insightUnits,
@@ -17,7 +18,7 @@ import { InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { InsightNote, InsightSection, InsightThreads, useInsightFormat } from "./insightUi";
+import { InsightNote, InsightThreads, useInsightFormat } from "./insightUi";
 
 const METRICS = {
   messages: msg("Messages"),
@@ -37,10 +38,12 @@ type View = "line" | "bar" | "table";
 
 export function InsightTrend({
   data,
+  before,
   openThread,
   incomplete,
 }: {
   readonly data: InsightData;
+  readonly before: InsightData | null;
   readonly openThread: InsightProps["openThread"];
   readonly incomplete: boolean;
 }) {
@@ -48,7 +51,7 @@ export function InsightTrend({
   const m = useMessages();
   const text = useInsightFormat();
   const [metric, setMetric] = useState<InsightMetric>("messages");
-  const [view, setView] = useState<View>("line");
+  const [view, setView] = useState<View>("bar");
   const [chosenUnit, setChosenUnit] = useState<InsightUnit | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const { units, initial } = insightUnits(data);
@@ -56,6 +59,24 @@ export function InsightTrend({
   const series = insightSeries(data, metric, unit);
   const picked = series.find(({ start }) => start === selected);
   const metricLabel = m(METRICS[metric]);
+
+  const now = insightOverview(data);
+  const last = before === null ? null : insightOverview(before);
+  // A previous period with no messages may only be missing history, so it is not a baseline.
+  const comparable = last !== null && last.messages > 0;
+  const figures: Record<InsightMetric, readonly [number, number | undefined]> = {
+    messages: [now.messages, last?.messages],
+    threads: [now.threads, last?.threads],
+    created: [now.created, last?.created],
+    runtime: [now.runtime, last?.runtime],
+    tasks: [data.tasks.length, before?.tasks.length],
+  };
+  const change = ([value, old]: readonly [number, number | undefined]) => {
+    if (!comparable || !old) return null;
+    if (value === old) return gt`No change`;
+    const percent = text.percent(Math.abs(value - old) / old);
+    return value > old ? gt`Up ${{ percent }}` : gt`Down ${{ percent }}`;
+  };
 
   const format = (value: number) =>
     incomplete && value === 0
@@ -70,32 +91,58 @@ export function InsightTrend({
     return gt`${{ from: text.day(start) }} to ${{ to: text.day(end - 1) }}`;
   };
   const axisLabel = ({ start }: InsightBucket) => {
-    if (unit === "hour") return text.time(start);
+    if (unit === "hour")
+      return new Date(start).getHours() === 0 && series.length > 24
+        ? text.day(start)
+        : text.time(start);
     return unit === "month" ? text.longMonth(start) : text.day(start);
   };
 
   return (
-    <InsightSection
-      title={gt`Trend`}
-      aside={
-        <div className="flex flex-wrap items-center gap-1">
-          <Select
-            value={metric}
-            onValueChange={(next) => {
-              if (next) setMetric(next);
-            }}
+    <section
+      aria-label={gt`Trend`}
+      className="@container min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card"
+    >
+      <div
+        role="group"
+        aria-label={gt`Trend metric`}
+        className="grid grid-cols-2 border-b border-border/60 @lg:grid-cols-3 @3xl:grid-cols-5"
+      >
+        {METRIC_ORDER.map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={metric === option}
+            onClick={() => setMetric(option)}
+            className="group relative min-w-0 cursor-pointer px-4 py-3.5 text-left outline-none hover:bg-foreground/3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-foreground/4 sm:px-5"
           >
-            <SelectTrigger aria-label={gt`Trend metric`} size="compact" variant="ghost">
-              <SelectValue>{metricLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {METRIC_ORDER.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {m(METRICS[option])}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+            <span className="block truncate text-xs text-muted-foreground group-aria-pressed:text-foreground">
+              {m(METRICS[option])}
+            </span>
+            <span className="mt-1 block truncate text-xl font-semibold tracking-tight text-foreground">
+              {option === "runtime"
+                ? text.duration(figures[option][0])
+                : text.count(figures[option][0])}
+            </span>
+            {comparable ? (
+              <span className="mt-0.5 block min-h-4 truncate text-xs text-muted-foreground">
+                {change(figures[option])}
+              </span>
+            ) : null}
+            <span
+              aria-hidden
+              className="absolute inset-x-0 bottom-0 hidden h-0.5 bg-primary group-aria-pressed:block"
+            />
+          </button>
+        ))}
+      </div>
+      <div className="space-y-5 p-4 sm:p-5">
+        <div className="flex min-h-7 flex-wrap items-center gap-1">
+          <p className="me-auto text-xs text-muted-foreground">
+            {comparable && before !== null
+              ? gt`Compared with ${{ from: text.longDay(before.range.start) }} to ${{ to: text.longDay(before.range.end - 1) }}`
+              : null}
+          </p>
           {units.length > 1 ? (
             <Select
               value={unit}
@@ -134,68 +181,70 @@ export function InsightTrend({
             </Toggle>
           </ToggleGroup>
         </div>
-      }
-    >
-      {view === "table" ? (
-        <div className="max-h-72 overflow-y-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{m(UNITS[unit])}</TableHead>
-                <TableHead>{metricLabel}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {series.map((bucket) => (
-                <TableRow key={bucket.start}>
-                  <TableCell>
-                    <InlineButton onClick={() => setSelected(bucket.start)}>
-                      {label(bucket)}
-                    </InlineButton>
-                  </TableCell>
-                  <TableCell>{format(bucket.value)}</TableCell>
+        {view === "table" ? (
+          <div className="max-h-72 overflow-y-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{m(UNITS[unit])}</TableHead>
+                  <TableHead>{metricLabel}</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : (
-        <TrendPlot
-          name={metricLabel}
-          series={series}
-          bars={view === "bar"}
-          ticks={trendTicks(Math.max(0, ...series.map(({ value }) => value)), metric === "runtime")}
-          selected={selected}
-          onSelect={setSelected}
-          format={format}
-          label={label}
-          axisLabel={axisLabel}
-        />
-      )}
-      {incomplete && (
-        <InsightNote>
-          <T>Some history is unavailable. Empty periods may have missing activity.</T>
-        </InsightNote>
-      )}
-      {picked ? (
-        <InsightThreads
-          key={`${metric}:${picked.start}`}
-          title={label(picked)}
-          items={insightThreadsFor(data, metric, picked)}
-          format={metric === "threads" ? (count) => gt`${{ count }} sent` : format}
-          openThread={openThread}
-          onClose={() => setSelected(null)}
-        />
-      ) : null}
-      {metric === "threads" ? (
-        <InsightNote>
-          <T>
-            A chat active in several periods counts once in each, so these can add up to more than
-            the total above.
-          </T>
-        </InsightNote>
-      ) : null}
-    </InsightSection>
+              </TableHeader>
+              <TableBody>
+                {series.map((bucket) => (
+                  <TableRow key={bucket.start}>
+                    <TableCell>
+                      <InlineButton onClick={() => setSelected(bucket.start)}>
+                        {label(bucket)}
+                      </InlineButton>
+                    </TableCell>
+                    <TableCell>{format(bucket.value)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          <TrendPlot
+            name={metricLabel}
+            series={series}
+            bars={view === "bar"}
+            ticks={trendTicks(
+              Math.max(0, ...series.map(({ value }) => value)),
+              metric === "runtime",
+            )}
+            selected={selected}
+            onSelect={setSelected}
+            format={format}
+            label={label}
+            axisLabel={axisLabel}
+          />
+        )}
+        {incomplete && (
+          <InsightNote>
+            <T>Some history is unavailable. Empty periods may have missing activity.</T>
+          </InsightNote>
+        )}
+        {picked ? (
+          <InsightThreads
+            key={`${metric}:${picked.start}`}
+            title={label(picked)}
+            items={insightThreadsFor(data, metric, picked)}
+            format={metric === "threads" ? (count) => gt`${{ count }} sent` : format}
+            openThread={openThread}
+            onClose={() => setSelected(null)}
+          />
+        ) : null}
+        {metric === "threads" ? (
+          <InsightNote>
+            <T>
+              A chat active in several periods counts once in each, so these can add up to more than
+              the total above.
+            </T>
+          </InsightNote>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -271,7 +320,8 @@ function TrendPlot({
     setActive(Math.max(0, Math.min(count - 1, next)));
   };
   if (count === 0) return null;
-  const axis = [...new Set([0, Math.floor((count - 1) / 2), count - 1])];
+  const stride = Math.ceil(count / 7);
+  const axis = Array.from({ length: Math.ceil(count / stride) }, (_, index) => index * stride);
   const dots = [...new Set([active, picked, count === 1 ? 0 : null])];
 
   return (
@@ -337,12 +387,15 @@ function TrendPlot({
               {series.map((bucket, index) => (
                 <div
                   key={bucket.start}
-                  className={cn("flex h-full min-w-0 flex-1 items-end", count <= 100 && "px-px")}
+                  className={cn(
+                    "flex h-full min-w-0 flex-1 items-end",
+                    count <= 48 ? "px-0.5" : count <= 100 && "px-px",
+                  )}
                 >
                   <div
                     className={cn(
-                      "mx-auto w-full max-w-6 rounded-t-sm bg-(--viz-1)",
-                      picked >= 0 && picked !== index && "opacity-45",
+                      "mx-auto w-full max-w-5 rounded-t-sm bg-primary",
+                      picked >= 0 && picked !== index && "opacity-40",
                     )}
                     style={{ height: `${(bucket.value / max) * 100}%` }}
                   />
@@ -352,7 +405,7 @@ function TrendPlot({
           ) : (
             <svg
               aria-hidden
-              className="absolute inset-0 size-full overflow-visible text-(--viz-1)"
+              className="absolute inset-0 size-full overflow-visible text-primary"
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
             >
@@ -379,7 +432,7 @@ function TrendPlot({
                 return index === null || bucket === undefined ? null : (
                   <div
                     key={index}
-                    className="absolute size-2.5 -translate-1/2 rounded-full border-2 border-background bg-(--viz-1)"
+                    className="absolute size-2.5 -translate-1/2 rounded-full border-2 border-background bg-primary"
                     style={{ left: `${x(index)}%`, top: `${y(bucket.value)}%` }}
                   />
                 );
@@ -399,9 +452,15 @@ function TrendPlot({
             </div>
           ) : null}
         </div>
-        <div aria-hidden className="mt-2 flex justify-between text-2xs text-muted-foreground">
+        <div aria-hidden className="relative mt-2 h-4 text-2xs text-muted-foreground">
           {axis.map((index) => (
-            <span key={index}>{axisLabel(series[index]!)}</span>
+            <span
+              key={index}
+              className="absolute -translate-x-1/2 whitespace-nowrap"
+              style={{ left: `${x(index)}%` }}
+            >
+              {axisLabel(series[index]!)}
+            </span>
           ))}
         </div>
       </div>
