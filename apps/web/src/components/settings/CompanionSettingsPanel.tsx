@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { Link } from "@tanstack/react-router";
 import { InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,20 +10,30 @@ import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   COMPANION_INSTALL_COMMAND,
+  COMPANION_MCP_COMMAND,
   COMPANION_STATUS_COMMAND,
+  checkCompanionWriteAccess,
   companionFrontendKind,
-  fetchCompanionView,
+  fetchCompanionPage,
   readCompanionFlag,
   restartCompanion,
   type CompanionFlag,
+  type CompanionManageView,
+  type CompanionPageView,
   type CompanionView,
+  type CompanionWriteCheckResult,
 } from "./companionSettings.logic";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 type CompanionLoadState =
   | { readonly phase: "checking" }
-  | { readonly phase: "ready"; readonly view: CompanionView };
+  | { readonly phase: "ready"; readonly page: CompanionPageView };
+
+type CompanionWriteCheckState =
+  | { readonly phase: "idle" }
+  | { readonly phase: "checking" }
+  | { readonly phase: "done"; readonly result: CompanionWriteCheckResult };
 
 function flagLabel(flag: CompanionFlag, yes: string, no: string): string {
   return flag.kind === "boolean" ? (flag.value ? yes : no) : flag.value;
@@ -39,7 +50,7 @@ function companionStateLabel(
   },
 ): string {
   if (load.phase === "checking") return labels.checking;
-  switch (load.view.state) {
+  switch (load.page.companion.state) {
     case "running":
       return labels.running;
     case "stopped":
@@ -51,24 +62,58 @@ function companionStateLabel(
   }
 }
 
+function writeCheckStatus(
+  state: CompanionWriteCheckState,
+  labels: {
+    readonly checking: string;
+    readonly allowed: string;
+    readonly refused: string;
+    readonly session: string;
+    readonly missing: string;
+    readonly unavailable: string;
+    readonly failed: string;
+  },
+): string | undefined {
+  if (state.phase === "idle") return undefined;
+  if (state.phase === "checking") return labels.checking;
+  if (state.result.ok) return labels.allowed;
+  if (state.result.message) return state.result.message;
+  switch (state.result.code) {
+    case "forbidden":
+      return labels.refused;
+    case "session":
+      return labels.session;
+    case "missing":
+      return labels.missing;
+    case "unavailable":
+      return labels.unavailable;
+    case "write":
+      return labels.failed;
+  }
+}
+
 export function CompanionSettingsPanel() {
   const gt = useGT();
   const messages = useMessages();
   const setting = useSearchableSetting();
   const [load, setLoad] = useState<CompanionLoadState>({ phase: "checking" });
   const [restarting, setRestarting] = useState(false);
+  const [writeCheck, setWriteCheck] = useState<CompanionWriteCheckState>({ phase: "idle" });
   const loadGeneration = useRef(0);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Companion is a local HTTP service outside React, so the page reads it on mount
   useEffect(() => {
     const generation = ++loadGeneration.current;
-    void fetchCompanionView()
-      .then((view) => {
-        if (loadGeneration.current === generation) setLoad({ phase: "ready", view });
+    void fetchCompanionPage()
+      .then((page) => {
+        if (loadGeneration.current === generation) setLoad({ phase: "ready", page });
       })
       .catch(() => {
         if (loadGeneration.current === generation) {
-          setLoad({ phase: "ready", view: { state: "unavailable" } });
+          setLoad({
+            phase: "ready",
+            page: { companion: { state: "unavailable" }, manage: { state: "unavailable" } },
+          });
         }
       });
     return () => {
@@ -76,7 +121,9 @@ export function CompanionSettingsPanel() {
     };
   }, []);
 
-  const view = load.phase === "ready" ? load.view : null;
+  const page = load.phase === "ready" ? load.page : null;
+  const view: CompanionView | null = page?.companion ?? null;
+  const manage: CompanionManageView | null = page?.manage ?? null;
   const status = view && view.state !== "unavailable" ? view.status : null;
   const health = view && view.state !== "unavailable" ? view.health : null;
   const frontendKind = companionFrontendKind(status?.frontend);
@@ -92,6 +139,9 @@ export function CompanionSettingsPanel() {
   const version = health?.version ?? status?.version;
   const api = health?.api ?? status?.api;
   const frontend = readCompanionFlag(status?.frontend);
+  const manageReady = manage?.state === "ready" ? manage : null;
+  const mcpCommand = manageReady?.mcpCommand ?? COMPANION_MCP_COMMAND;
+  const extrasReady = reachable && view?.state !== "incompatible";
 
   const { copyToClipboard: copyInstallCommand, isCopied: installCopied } = useCopyToClipboard({
     target: {
@@ -125,17 +175,37 @@ export function CompanionSettingsPanel() {
       );
     },
   });
+  const { copyToClipboard: copyMcpCommand, isCopied: mcpCopied } = useCopyToClipboard({
+    target: {
+      target: "MCP command",
+      unavailableMessage: msg("Clipboard API is unavailable while copying the MCP command."),
+      failureMessage: msg("Failed to copy the MCP command to the clipboard."),
+    },
+    onError: (error) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Could not copy the MCP command`,
+          description: thrownErrorMessage(error, messages),
+        }),
+      );
+    },
+  });
 
   const retry = () => {
     const generation = ++loadGeneration.current;
     setLoad({ phase: "checking" });
-    void fetchCompanionView()
-      .then((view) => {
-        if (loadGeneration.current === generation) setLoad({ phase: "ready", view });
+    setWriteCheck({ phase: "idle" });
+    void fetchCompanionPage()
+      .then((page) => {
+        if (loadGeneration.current === generation) setLoad({ phase: "ready", page });
       })
       .catch(() => {
         if (loadGeneration.current === generation) {
-          setLoad({ phase: "ready", view: { state: "unavailable" } });
+          setLoad({
+            phase: "ready",
+            page: { companion: { state: "unavailable" }, manage: { state: "unavailable" } },
+          });
         }
       });
   };
@@ -145,6 +215,7 @@ export function CompanionSettingsPanel() {
     setRestarting(true);
     const generation = ++loadGeneration.current;
     setLoad({ phase: "checking" });
+    setWriteCheck({ phase: "idle" });
     void restartCompanion()
       .then(async (result) => {
         if (loadGeneration.current !== generation) return;
@@ -166,24 +237,69 @@ export function CompanionSettingsPanel() {
         for (let attempt = 0; attempt < 4; attempt += 1) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
           if (loadGeneration.current !== generation) return;
-          const view = await fetchCompanionView();
+          const page = await fetchCompanionPage();
           if (loadGeneration.current !== generation) return;
-          if (view.state === "running" || attempt === 3) {
-            setLoad({ phase: "ready", view });
+          if (page.companion.state === "running" || attempt === 3) {
+            setLoad({ phase: "ready", page });
             return;
           }
         }
       })
       .catch(() => {
         if (loadGeneration.current === generation) {
-          setLoad({ phase: "ready", view: { state: "unavailable" } });
+          setLoad({
+            phase: "ready",
+            page: { companion: { state: "unavailable" }, manage: { state: "unavailable" } },
+          });
         }
       })
       .finally(() => setRestarting(false));
   };
 
+  const runWriteCheck = () => {
+    if (!extrasReady || writeCheck.phase === "checking") return;
+    const generation = loadGeneration.current;
+    setWriteCheck({ phase: "checking" });
+    void checkCompanionWriteAccess()
+      .then((result) => {
+        if (loadGeneration.current !== generation) return;
+        setWriteCheck({ phase: "done", result });
+        if (result.ok) return;
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Companion refused write access`,
+            description:
+              result.message ??
+              (result.code === "unavailable"
+                ? gt`Companion is unavailable.`
+                : result.code === "session"
+                  ? gt`Companion refused a write session.`
+                  : result.code === "missing"
+                    ? gt`Companion management extras are unavailable.`
+                    : result.code === "forbidden"
+                      ? gt`Companion refused the write token.`
+                      : gt`Companion could not complete the write check.`),
+          }),
+        );
+      })
+      .catch(() => {
+        if (loadGeneration.current !== generation) return;
+        setWriteCheck({ phase: "done", result: { ok: false, code: "unavailable" } });
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Companion refused write access`,
+            description: gt`Companion is unavailable.`,
+          }),
+        );
+      });
+  };
+
   const yes = gt({ context: "companion flag, affirmative" })`Yes`;
   const no = gt({ context: "companion flag, negative" })`No`;
+  const allowed = gt({ context: "companion permission, granted" })`Allowed`;
+  const denied = gt({ context: "companion permission, refused" })`Not granted`;
 
   return (
     <SettingsPageContainer
@@ -288,6 +404,91 @@ export function CompanionSettingsPanel() {
         {lastError?.kind === "text" ? (
           <SettingsRow title={gt`Last error`} status={lastError.value} />
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection
+        id="companion-management"
+        title={gt`Management`}
+        description={
+          <T>
+            Read Companion extras from this page. Write actions need a local session token. Provider
+            login, MCP configuration, and OAuth stay on{" "}
+            <Link to="/settings/providers" className="underline underline-offset-2">
+              Providers
+            </Link>{" "}
+            and{" "}
+            <Link to="/settings/tools" className="underline underline-offset-2">
+              Tools
+            </Link>
+            .
+          </T>
+        }
+      >
+        {load.phase === "ready" && extrasReady && manageReady === null ? (
+          <SettingsRow
+            title={gt`Management extras`}
+            description={gt`This Companion does not expose management extras yet. Status and recovery still work. Chat still works.`}
+            status={gt({ context: "companion process state" })`Unavailable`}
+          />
+        ) : null}
+        {manageReady ? (
+          <>
+            <SettingsRow
+              title={gt`Read access`}
+              description={gt`Read-only checks run without a write token.`}
+              status={manageReady.read ? allowed : denied}
+            />
+            <SettingsRow
+              title={gt`Write access`}
+              description={gt`Write actions request a session token and send it as a Bearer token.`}
+              status={manageReady.write ? allowed : denied}
+            />
+            {manageReady.lastError ? (
+              <SettingsRow title={gt`Management last error`} status={manageReady.lastError} />
+            ) : null}
+          </>
+        ) : null}
+        <SettingsRow
+          {...setting("companion-mcp-command")}
+          description={gt`Run this in Terminal, or add it in T3 Tools. This page does not change MCP settings.`}
+          status={
+            <code className="break-all text-xs" dir="ltr">
+              {mcpCommand}
+            </code>
+          }
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => copyMcpCommand(mcpCommand, undefined)}
+            >
+              {mcpCopied ? <T>Copied</T> : <T>Copy MCP command</T>}
+            </Button>
+          }
+        />
+        <SettingsRow
+          {...setting("companion-write-check")}
+          description={gt`Ask Companion to confirm write access. A refused write stays refused.`}
+          status={writeCheckStatus(writeCheck, {
+            checking: gt`Checking write access…`,
+            allowed: gt`Write allowed`,
+            refused: gt`Write refused`,
+            session: gt`Write session refused`,
+            missing: gt`Management extras unavailable`,
+            unavailable: gt`Companion unavailable`,
+            failed: gt`Write check failed`,
+          })}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={runWriteCheck}
+              disabled={!extrasReady || writeCheck.phase === "checking"}
+            >
+              <T>Check write access</T>
+            </Button>
+          }
+        />
       </SettingsSection>
 
       <SettingsSection

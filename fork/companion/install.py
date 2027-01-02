@@ -7,7 +7,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 
-from companion import API, HOME, HOST, PORT, VERSION, save
+from companion import API, HOME, HOST, MCP_COMMAND, PORT, VERSION, save
 
 LABEL = "com.max.skein-companion"
 DOMAIN = f"gui/{os.getuid()}"
@@ -15,7 +15,7 @@ TARGET = DOMAIN + "/" + LABEL
 ROOT = Path.home() / "Developer/Skein-Companion"
 PLIST = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 MARKER = ".skein-companion"
-FILES = ("companion.py", "watcher.py", "install.py")
+FILES = ("companion.py", "watcher.py", "install.py", "mcp.py", "store.py")
 
 
 def launch(*args, check=True):
@@ -67,7 +67,7 @@ def status():
     except (OSError, ValueError):
         state = {}
     result = dict(state, watcher="loaded" if running else "unloaded", companion="stopped",
-                  api=API, version=VERSION, port=PORT)
+                  api=API, version=VERSION, port=PORT, mcpCommand=MCP_COMMAND)
     if running:
         connection = http.client.HTTPConnection(HOST, PORT, timeout=2)
         try:

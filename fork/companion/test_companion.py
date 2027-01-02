@@ -4,13 +4,16 @@ import os
 from pathlib import Path
 import plistlib
 import subprocess
+import sys
 import tempfile
+from urllib.parse import quote
 import threading
 import unittest
 from unittest.mock import Mock, patch
 
 import companion
 import install
+import store
 import watcher
 
 
@@ -24,7 +27,7 @@ class TemporaryHome(unittest.TestCase):
         env = patch.dict(os.environ, HOME=str(self.root))
         env.start()
         self.addCleanup(env.stop)
-        for module in (companion, watcher, install):
+        for module in (companion, watcher, install, store):
             self.patch(module, "HOME", self.home)
 
     def patch(self, obj, key, value):
@@ -106,6 +109,8 @@ class Lifecycle(TemporaryHome):
         launch.assert_any_call("bootout", "--wait", install.TARGET)
         launch.assert_called_with("disable", install.TARGET)
         self.assertTrue((root / "watcher.py").exists())
+        self.assertTrue((root / "mcp.py").exists())
+        self.assertTrue((root / "store.py").exists())
         (root / "project").touch()
         with patch("sys.argv", ["install.py", "uninstall"]):
             install.main()
@@ -127,13 +132,18 @@ class HTTP(TemporaryHome):
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
 
-    def request(self, path, method="GET", **headers):
+    def request(self, path, method="GET", body=None, **headers):
         conn = http.client.HTTPConnection(companion.HOST, self.port, timeout=3)
+        payload = None if body is None else json.dumps(body)
+        if payload is not None:
+            headers = dict(headers)
+            headers.setdefault("Content-Type", "application/json")
         try:
-            conn.request(method, "/v1/" + path, headers=headers)
+            conn.request(method, "/v1/" + path, body=payload, headers=headers)
             response = conn.getresponse()
+            allowed_origin = headers.get("Origin")
             self.assertEqual(response.getheader("Access-Control-Allow-Origin"),
-                             None if response.status == 403 else headers.get("Origin"))
+                             None if response.status == 403 else allowed_origin)
             return response.status, json.loads(response.read() or b"null")
         finally:
             conn.close()
@@ -170,3 +180,128 @@ class HTTP(TemporaryHome):
             companion.Server("0.0.0.0", 0)
         with self.assertRaises(OSError):
             companion.Server(companion.HOST, self.port)
+
+    def test_manage_read_without_token(self):
+        status, payload = self.request("manage/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["ok"], True)
+        self.assertEqual(payload["api"], 1)
+        self.assertEqual(payload["mcpCommand"], companion.MCP_COMMAND)
+        self.assertEqual(payload["read"], True)
+        self.assertEqual(payload["write"], False)
+        origin = "t3code://app"
+        self.assertEqual(self.request("manage/status", Origin=origin)[0], 200)
+        self.assertEqual(self.request("manage/search?q=known&project=alpha")[0], 200)
+
+    def test_manage_write_requires_token(self):
+        self.assertEqual(self.request("manage/write-check", "POST")[0], 401)
+        self.assertEqual(self.request("manage/write", "POST",
+                                      body=dict(text="secret", project="alpha"))[0], 401)
+        self.assertEqual(self.request("restart", "POST")[0], 401)
+        auth = "Bearer " + self.server.token
+        self.assertEqual(self.request("manage/write-check", "POST", Authorization=auth),
+                         (200, {"ok": True, "write": True}))
+        status, payload = self.request("manage/status", Authorization=auth)
+        self.assertEqual((status, payload["write"]), (200, True))
+        written = self.request("manage/write", "POST", Authorization=auth,
+                               body=dict(text="known record", project="alpha",
+                                         cwd=str(self.root / "alpha")))
+        self.assertEqual(written[0], 200)
+        self.assertEqual(written[1]["record"]["text"], "known record")
+
+    def test_origin_rejection_on_manage_routes(self):
+        for origin in ("null", "http://localhost:42.evil", "https://example.org", ""):
+            for path, method in (("manage/status", "GET"), ("manage/search?project=alpha", "GET"),
+                                 ("manage/write-check", "POST"), ("manage/write", "POST")):
+                self.assertEqual(self.request(path, method, Origin=origin)[0], 403)
+
+    def test_scoped_search_miss_and_mismatch(self):
+        cwd = str(self.root / "alpha")
+        other = str(self.root / "beta")
+        Path(cwd).mkdir()
+        Path(other).mkdir()
+        store.write("known record", project="alpha", cwd=cwd)
+        hit = self.request("manage/search?q=known&project=alpha&cwd=" + quote(cwd))
+        self.assertEqual(hit[0], 200)
+        self.assertEqual(len(hit[1]["results"]), 1)
+        miss = self.request("manage/search?q=known&project=beta&cwd=" + quote(other))
+        self.assertEqual(miss[0], 200)
+        self.assertEqual(miss[1]["results"], [])
+        refused = self.request(
+            "manage/search?q=known&project=alpha&cwd=" + quote(cwd)
+            + "&callerProject=beta&callerCwd=" + quote(other))
+        self.assertEqual(refused[0], 403)
+        self.assertEqual(refused[1]["error"], "scope mismatch")
+
+
+class MCP(TemporaryHome):
+    def setUp(self):
+        super().setUp()
+        self.server = companion.Server(companion.HOST, 0)
+        self.addCleanup(self.server.server_close)
+        companion.save(self.home / "token", self.server.token.encode())
+        thread = threading.Thread(target=self.server.serve_forever)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.shutdown)
+        env = os.environ.copy()
+        env["HOME"] = str(self.root)
+        env["SKEIN_COMPANION_URL"] = f"http://{companion.HOST}:{self.server.server_port}"
+        self.mcp = subprocess.Popen(
+            [sys.executable, "-B", str(Path(__file__).with_name("mcp.py"))],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            cwd=str(self.root), env=env, text=True)
+        self.addCleanup(self.stop_mcp)
+
+    def stop_mcp(self):
+        if self.mcp.poll() is None:
+            self.mcp.stdin.close()
+            try:
+                self.mcp.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.mcp.kill()
+                self.mcp.wait()
+        self.mcp.stdout.close()
+        self.mcp.stderr.close()
+
+    def rpc(self, method, params=None, message_id=1):
+        payload = dict(jsonrpc="2.0", id=message_id, method=method)
+        if params is not None:
+            payload["params"] = params
+        self.mcp.stdin.write(json.dumps(payload) + "\n")
+        self.mcp.stdin.flush()
+        return json.loads(self.mcp.stdout.readline())
+
+    def test_tool_list(self):
+        hello = self.rpc("initialize", dict(protocolVersion="2025-06-18",
+                                            capabilities={}, clientInfo=dict(name="test", version="0")))
+        self.assertEqual(hello["result"]["serverInfo"]["name"], "skein-companion")
+        self.mcp.stdin.write(json.dumps(dict(jsonrpc="2.0", method="notifications/initialized")) + "\n")
+        self.mcp.stdin.flush()
+        listed = self.rpc("tools/list", message_id=2)
+        names = [tool["name"] for tool in listed["result"]["tools"]]
+        self.assertEqual(names, ["companion_status", "companion_search", "companion_write"])
+
+    def test_mcp_search_and_write_permission(self):
+        cwd = str(self.root)
+        store.write("known record", project="alpha", cwd=cwd)
+        found = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
+            query="known", project="alpha", cwd=cwd, callerProject="alpha", callerCwd=cwd)), 3)
+        body = found["result"]["structuredContent"]
+        self.assertEqual(found["result"]["isError"], False)
+        self.assertEqual(body["results"][0]["text"], "known record")
+        missed = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
+            query="known", project="beta", cwd=cwd, callerProject="beta", callerCwd=cwd)), 4)
+        self.assertEqual(missed["result"]["structuredContent"]["results"], [])
+        refused = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
+            query="known", project="alpha", cwd=str(self.root / "other"))), 5)
+        self.assertEqual(refused["result"]["isError"], True)
+        spoofed = self.rpc("tools/call", dict(name="companion_search", arguments=dict(
+            query="known", project="alpha", cwd=str(self.root / "other"),
+            callerProject="alpha", callerCwd=str(self.root / "other"))), 7)
+        self.assertEqual(spoofed["result"]["isError"], True)
+        (self.home / "token").unlink()
+        denied = self.rpc("tools/call", dict(name="companion_write", arguments=dict(
+            text="nope", project="alpha", cwd=cwd)), 6)
+        self.assertEqual(denied["result"]["isError"], True)
+        self.assertIn("write permission", denied["result"]["structuredContent"]["error"])

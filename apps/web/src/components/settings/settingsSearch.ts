@@ -1858,6 +1858,18 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/companion",
     searchTerms: [msg("python3 install.py status skein companion")],
   },
+  {
+    id: "companion-mcp-command",
+    title: msg("Copy MCP command"),
+    to: "/settings/companion",
+    searchTerms: [msg("python3 mcp.py skein companion terminal t3 tools")],
+  },
+  {
+    id: "companion-write-check",
+    title: msg("Check Companion write access"),
+    to: "/settings/companion",
+    searchTerms: [msg("companion write token session permission manage")],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];

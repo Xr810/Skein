@@ -1,4 +1,4 @@
-"""Loopback-only P25 HTTP worker. The watcher owns its lifetime."""
+"""Loopback-only P25/P26 HTTP worker. The watcher owns its lifetime."""
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -10,12 +10,28 @@ import select
 import sys
 import tempfile
 import threading
+from urllib.parse import parse_qs, urlparse
+
+import store
 
 HOST = "127.0.0.1"
 PORT = 18765
 VERSION = "0.1.0"
 API = 1
 HOME = Path.home() / "Library/Application Support/Skein Companion"
+MCP_COMMAND = "python3 -B ~/Developer/Skein-Companion/mcp.py"
+MAX_BODY = 65536
+READ_ROUTES = {
+    ("GET", "/v1/health"),
+    ("GET", "/v1/status"),
+    ("GET", "/v1/manage/status"),
+    ("GET", "/v1/manage/search"),
+}
+WRITE_ROUTES = {
+    ("POST", "/v1/restart"),
+    ("POST", "/v1/manage/write-check"),
+    ("POST", "/v1/manage/write"),
+}
 
 
 def save(path, data):
@@ -29,6 +45,19 @@ def allowed(origin):
         return True
     match = re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})", origin)
     return bool(match and 0 < int(match[1]) <= 65535)
+
+
+def first(query, key):
+    values = query.get(key) or []
+    return values[0] if values else None
+
+
+def read_state():
+    try:
+        return json.loads((HOME / "state.json").read_text())
+    except (OSError, ValueError):
+        return dict(t3App=False, t3Service=False, shouldRun=False,
+                    frontend="unknown", lastError="status unavailable")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -51,6 +80,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def authorized(self):
+        auth = self.headers.get("Authorization", "")
+        expected = b"Bearer " + self.server.token.encode()
+        return hmac.compare_digest(auth.encode(), expected)
+
+    def read_json(self):
+        length = self.headers.get("Content-Length")
+        if not length:
+            return {}
+        try:
+            size = int(length)
+        except ValueError:
+            raise ValueError("invalid body")
+        if size < 0 or size > MAX_BODY:
+            raise ValueError("invalid body")
+        raw = self.rfile.read(size) if size else b""
+        if not raw:
+            return {}
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("invalid body")
+        return data
+
     def dispatch(self):
         origins = self.headers.get_all("Origin", [])
         origin = self.headers.get("Origin")
@@ -59,15 +111,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"ok": False})
         if self.command == "OPTIONS":
             return self.reply(204, origin=origin)
-        route = self.command, self.path
+        parsed = urlparse(self.path)
+        route = self.command, parsed.path
+        query = parse_qs(parsed.query)
+        if route in WRITE_ROUTES and not self.authorized():
+            return self.reply(401, {"ok": False, "error": "write permission required"}, origin)
+        if route not in READ_ROUTES and route not in WRITE_ROUTES and route != ("POST", "/v1/session"):
+            return self.reply(404, {"ok": False}, origin)
         if route == ("GET", "/v1/health"):
             data = dict(ok=True, name="skein-companion", version=VERSION, api=API)
         elif route == ("GET", "/v1/status"):
-            try:
-                data = json.loads((HOME / "state.json").read_text())
-            except (OSError, ValueError):
-                data = dict(t3App=False, t3Service=False, shouldRun=False,
-                            frontend="unknown", lastError="status unavailable")
+            data = read_state()
             data.update(ok=True, api=API, version=VERSION, companion="running",
                         port=self.server.server_port)
         elif route == ("POST", "/v1/session"):
@@ -75,12 +129,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(403, {"ok": False})
             data = dict(token=self.server.token)
         elif route == ("POST", "/v1/restart"):
-            auth = self.headers.get("Authorization", "")
-            if not hmac.compare_digest(auth.encode(), b"Bearer " + self.server.token.encode()):
-                return self.reply(401, {"ok": False}, origin)
             self.reply(200, {"ok": True}, origin)
             self.server.restart.set()
             return
+        elif route == ("GET", "/v1/manage/status"):
+            state = read_state()
+            data = dict(ok=True, api=API, mcpCommand=MCP_COMMAND, read=True,
+                        write=self.authorized(), lastError=state.get("lastError"))
+        elif route == ("GET", "/v1/manage/search"):
+            project, cwd = first(query, "project"), first(query, "cwd")
+            if store.scope_mismatch(project, cwd, first(query, "callerProject"),
+                                    first(query, "callerCwd")):
+                return self.reply(403, {"ok": False, "error": "scope mismatch"}, origin)
+            try:
+                results = store.search(first(query, "q"), project, cwd)
+            except ValueError as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+            data = dict(ok=True, results=results, scope=dict(project=store.normalize_project(project),
+                                                            cwd=store.normalize_cwd(cwd)))
+        elif route == ("POST", "/v1/manage/write-check"):
+            data = dict(ok=True, write=True)
+        elif route == ("POST", "/v1/manage/write"):
+            try:
+                body = self.read_json()
+                record = store.write(body.get("text"), body.get("project"), body.get("cwd"),
+                                     body.get("id"))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)}, origin)
+            data = dict(ok=True, record=record)
         else:
             return self.reply(404, {"ok": False}, origin)
         self.reply(200, data, origin)

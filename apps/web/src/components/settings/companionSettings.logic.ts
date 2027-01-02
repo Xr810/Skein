@@ -2,6 +2,7 @@ export const COMPANION_BASE_URL = "http://127.0.0.1:18765";
 export const COMPANION_API_VERSION = 1;
 export const COMPANION_INSTALL_COMMAND = "python3 -B ~/Developer/Skein-Companion/install.py";
 export const COMPANION_STATUS_COMMAND = "python3 -B ~/Developer/Skein-Companion/install.py status";
+export const COMPANION_MCP_COMMAND = "python3 -B ~/Developer/Skein-Companion/mcp.py";
 export const COMPANION_FETCH_TIMEOUT_MS = 3000;
 
 export type CompanionHealth = {
@@ -48,6 +49,31 @@ export type CompanionFlag =
   | { readonly kind: "boolean"; readonly value: boolean }
   | { readonly kind: "text"; readonly value: string };
 
+export type CompanionManageStatus = {
+  readonly ok?: boolean;
+  readonly api?: number;
+  readonly mcpCommand?: string;
+  readonly read?: boolean;
+  readonly write?: boolean;
+  readonly lastError?: unknown;
+};
+
+export type CompanionManageView =
+  | { readonly state: "unavailable" }
+  | {
+      readonly state: "ready";
+      readonly status: CompanionManageStatus;
+      readonly mcpCommand: string;
+      readonly read: boolean;
+      readonly write: boolean;
+      readonly lastError: string | null;
+    };
+
+export type CompanionPageView = {
+  readonly companion: CompanionView;
+  readonly manage: CompanionManageView;
+};
+
 export type CompanionFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -93,6 +119,48 @@ export function parseCompanionStatus(value: unknown): CompanionStatusPayload | n
     ...("frontend" in value ? { frontend: value.frontend } : {}),
     ...("port" in value ? { port: value.port } : {}),
     ...("lastError" in value ? { lastError: value.lastError } : {}),
+  };
+}
+
+export function parseCompanionManageStatus(value: unknown): CompanionManageStatus | null {
+  if (!isRecord(value)) return null;
+  return {
+    ...(readOptionalBoolean(value.ok) !== undefined ? { ok: value.ok as boolean } : {}),
+    ...(readOptionalNumber(value.api) !== undefined ? { api: value.api as number } : {}),
+    ...(readOptionalString(value.mcpCommand) !== undefined
+      ? { mcpCommand: value.mcpCommand as string }
+      : {}),
+    ...(readOptionalBoolean(value.read) !== undefined ? { read: value.read as boolean } : {}),
+    ...(readOptionalBoolean(value.write) !== undefined ? { write: value.write as boolean } : {}),
+    ...("lastError" in value ? { lastError: value.lastError } : {}),
+  };
+}
+
+function companionManageMcpCommand(status: CompanionManageStatus | null): string {
+  const command = status?.mcpCommand?.trim();
+  return command && command.length > 0 ? command : COMPANION_MCP_COMMAND;
+}
+
+function companionManageLastError(status: CompanionManageStatus | null): string | null {
+  const flag = readCompanionFlag(status?.lastError);
+  return flag?.kind === "text" ? flag.value : null;
+}
+
+export function deriveCompanionManageView(
+  status: CompanionManageStatus | null,
+): CompanionManageView {
+  if (status === null) return { state: "unavailable" };
+  if (status.ok === false) return { state: "unavailable" };
+  if (status.api !== undefined && status.api !== COMPANION_API_VERSION) {
+    return { state: "unavailable" };
+  }
+  return {
+    state: "ready",
+    status,
+    mcpCommand: companionManageMcpCommand(status),
+    read: status.read !== false,
+    write: status.write === true,
+    lastError: companionManageLastError(status),
   };
 }
 
@@ -190,6 +258,15 @@ async function getJson(
   }
 }
 
+function readErrorMessage(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined;
+  for (const key of ["error", "lastError", "message"] as const) {
+    const text = readOptionalString(value[key])?.trim();
+    if (text) return text;
+  }
+  return undefined;
+}
+
 /** Probe Companion. Network, CORS, and parse failures become unavailable and never throw. */
 export async function fetchCompanionView(
   fetchImpl: CompanionFetch = fetch,
@@ -201,26 +278,61 @@ export async function fetchCompanionView(
   return deriveCompanionView(health, status);
 }
 
+/** Read management extras. A missing route or parse failure stays unavailable and never throws. */
+export async function fetchCompanionManageStatus(
+  fetchImpl: CompanionFetch = fetch,
+  timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
+): Promise<CompanionManageView> {
+  return deriveCompanionManageView(
+    parseCompanionManageStatus(await getJson(fetchImpl, "/v1/manage/status", timeoutMs)),
+  );
+}
+
+/** Load P25 status first. Management extras degrade on their own when the new read route is missing. */
+export async function fetchCompanionPage(
+  fetchImpl: CompanionFetch = fetch,
+  timeoutMs = COMPANION_FETCH_TIMEOUT_MS,
+): Promise<CompanionPageView> {
+  const companion = await fetchCompanionView(fetchImpl, timeoutMs);
+  if (companion.state === "unavailable" || companion.state === "incompatible") {
+    return { companion, manage: { state: "unavailable" } };
+  }
+  return { companion, manage: await fetchCompanionManageStatus(fetchImpl, timeoutMs) };
+}
+
 export type CompanionRestartResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly code: "unavailable" | "session" | "restart" };
+
+export type CompanionWriteCheckResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code: "unavailable" | "session" | "forbidden" | "missing" | "write";
+      readonly message?: string;
+    };
+
+type CompanionSessionResult =
+  | { readonly ok: true; readonly token: string }
+  | { readonly ok: false; readonly code: "unavailable" | "session" };
 
 function readSessionToken(value: unknown): string | null {
   if (!isRecord(value)) return null;
   return typeof value.token === "string" && value.token.length > 0 ? value.token : null;
 }
 
-/** Ask Companion to restart. Failures return a result so the settings page never throws. */
-export async function restartCompanion(
-  options: {
-    readonly fetchImpl?: CompanionFetch;
-    readonly timeoutMs?: number;
-  } = {},
-): Promise<CompanionRestartResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
-  const signal = timeoutSignal(timeoutMs);
+function companionBearerHeaders(token: string): HeadersInit {
+  return {
+    Accept: "application/json",
+    Authorization: `Bearer ${token}`,
+  };
+}
 
+async function requestCompanionSession(
+  fetchImpl: CompanionFetch,
+  timeoutMs: number,
+): Promise<CompanionSessionResult> {
+  const signal = timeoutSignal(timeoutMs);
   let sessionResponse: Response;
   try {
     sessionResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/session`, {
@@ -240,15 +352,27 @@ export async function restartCompanion(
   if (token === null) {
     return { ok: false, code: "session" };
   }
+  return { ok: true, token };
+}
 
+/** Ask Companion to restart. Failures return a result so the settings page never throws. */
+export async function restartCompanion(
+  options: {
+    readonly fetchImpl?: CompanionFetch;
+    readonly timeoutMs?: number;
+  } = {},
+): Promise<CompanionRestartResult> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
+  const session = await requestCompanionSession(fetchImpl, timeoutMs);
+  if (!session.ok) return session;
+
+  const signal = timeoutSignal(timeoutMs);
   let restartResponse: Response;
   try {
     restartResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/restart`, {
       method: "POST",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${token}`,
-      },
+      headers: companionBearerHeaders(session.token),
       ...(signal ? { signal } : {}),
     });
   } catch {
@@ -256,6 +380,47 @@ export async function restartCompanion(
   }
   if (!restartResponse.ok) {
     return { ok: false, code: "restart" };
+  }
+  return { ok: true };
+}
+
+/**
+ * Probe write access. The write route is never called without a session token,
+ * and a refused write stays a failure.
+ */
+export async function checkCompanionWriteAccess(
+  options: {
+    readonly fetchImpl?: CompanionFetch;
+    readonly timeoutMs?: number;
+  } = {},
+): Promise<CompanionWriteCheckResult> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? COMPANION_FETCH_TIMEOUT_MS;
+  const session = await requestCompanionSession(fetchImpl, timeoutMs);
+  if (!session.ok) return session;
+
+  const signal = timeoutSignal(timeoutMs);
+  let writeResponse: Response;
+  try {
+    writeResponse = await fetchImpl(`${COMPANION_BASE_URL}/v1/manage/write-check`, {
+      method: "POST",
+      headers: companionBearerHeaders(session.token),
+      ...(signal ? { signal } : {}),
+    });
+  } catch {
+    return { ok: false, code: "unavailable" };
+  }
+
+  const body = await readJson(writeResponse);
+  const message = readErrorMessage(body);
+  if (writeResponse.status === 404) {
+    return { ok: false, code: "missing", ...(message ? { message } : {}) };
+  }
+  if (writeResponse.status === 401 || writeResponse.status === 403) {
+    return { ok: false, code: "forbidden", ...(message ? { message } : {}) };
+  }
+  if (!writeResponse.ok || (isRecord(body) && body.ok === false)) {
+    return { ok: false, code: "write", ...(message ? { message } : {}) };
   }
   return { ok: true };
 }
