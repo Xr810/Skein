@@ -239,7 +239,7 @@ const STATUS_VISUALS: Record<
   waiting: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Waiting` },
   idle: {
     dotClass: "bg-muted-foreground/50",
-    label: msg({ context: "subagent status" })`Idle · resumable`,
+    label: msg({ context: "worker status" })`Idle`,
   },
   completed: { dotClass: "bg-success", label: msg({ context: "subagent status" })`Completed` },
   failed: { dotClass: "bg-destructive", label: msg({ context: "subagent status" })`Failed` },

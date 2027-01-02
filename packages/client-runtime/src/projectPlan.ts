@@ -44,7 +44,7 @@ export const initialProjectPlan: typeof ProjectPlanDraft.Type = {
 
 const planOnly = "本轮不得执行任务、修改文件或派发子任务。";
 const continueChild = "请用 t3_thread_send 继续当前环境中的原子对话";
-const delegationPreference =
+const legacyDelegationPreference =
   "\n\n[项目协作偏好] 复杂任务（如跨模块实现、独立排查和验证）请主动用 delegate_task 派发可独立完成的子任务，无需再问。先按工具要求检查能力，最多并行 3 个，明确范围和验收标准，避免重复工作，最后亲自核验并汇总。简单问答、小改动、仅规划、指定继续已有子任务或明确不委派时不要新派。以本次具体要求为准。";
 
 const oldMainChatPreference =
@@ -60,12 +60,29 @@ const intervalPreference =
   mainChatBase +
   "用户授权你自主安排本项目长任务的定时复查。普通 Worker 只等通知。本轮禁止定时或只讨论时不得创建。仅当独立后台作业有可核验进度、需跨轮跟进且回调不足时，无需用户点击，先用 list_scheduled_tasks 查本线程同批次（已有或暂停均不重复、不自动恢复）。用 schedule_task，title 为 Skein · 批次，clientRequestId 为 skein-review-批次，bindToCurrentThread=true，sendMode=queue，schedule={type:'interval',everyMs:600000}。替换批次为实际短码。prompt 以 [skein-review:批次] 开头，写明进度来源、原清单标识、验收条件和停止规则。创建后用返回的 scheduledTaskId 更新 prompt 加入该 ID。定时仅查授权日志和产物，按实测更新清单，不轮询 Worker；完成、取消、无法核验或需用户决策时用该 ID 设 enabled=false 并汇报。告知下次检查时间。无权限或创建失败时不声称已安排。";
 
-const mainChatPreference =
-  mainChatBase +
+const reviewPreference =
   "用户授权自主安排动态单次复查，Worker 完成通知始终保留，可同时开启。普通短任务等通知；重要、高风险、耗时或进度不确定的任务按需设检查点。依据当前时间、实测速度、风险和预计结束时间选择未来时间，稳定任务可在预计结束时检查，高风险提前检查，不固定间隔。只讨论、禁止定时或无可验证进度时不建。先查 list_scheduled_tasks，按当前线程和批次去重，尊重手动暂停及改期。用 schedule_task，bindToCurrentThread=true，sendMode=queue，schedule={type:'once',runAt:带时区ISO时间}，title 为 Skein · 批次，clientRequestId 包含批次和本次检查时间。prompt 以 [skein-review:批次] [task:批次/步骤] 开头，替换实际短码，写明授权进度来源、验收条件和下述复查规则。创建后将返回的 scheduledTaskId 补入 prompt，报告下次检查时间。" +
   "提前收到对应 Worker 完成或失败通知即取消旧检查（delete_scheduled_task，已移除则跳过），验收后若仍有工作或已授权重试，重新估时并安排新单次检查。到点先核对任务仍需执行，只查授权日志和产物，不轮询 Worker；更新原清单。若仍需跟进，在本轮结束前用 schedule_task 携原 scheduledTaskId 更新下一次 once 时间，不传 enabled，不重复建；完成、取消、阻塞或无法核验则不续约，报告结果。不得重复启动作业。";
 
+const legacyMainChatPreference = mainChatBase + reviewPreference;
+
+const reusePreference =
+  "按完整交付物分工，同模块的连续阶段、实现、测试和返工尽量交给同一 Worker，分步验收。派活前优先复用本对话已有的合适 Worker，必要时用 t3_thread_list 找回直属子对话，核对职责、状态和工作区。空闲或已自动结算仍可用 t3_thread_send 续派，保留原线程，不让模型空转。运行中不重复派活，已取消不自动重派。仅缺合适人选、确需独立审查或并行收益明显时用 delegate_task 新建，最多并行 3 个，不凑人数。首次委派前查 orchestrator_capabilities，写清范围、交付物和验收标准，亲自复验后汇总。";
+
+const delegationPreference =
+  "\n\n[项目协作偏好] 本轮要求优先。简单问答、小改动、仅规划、指定继续已有子任务或明确不委派时不要新派。复杂任务主动委派，无需再问。" +
+  reusePreference;
+
+const mainChatPreference =
+  "\n\n[主对话调度职责] 本轮要求优先。问答和可快速验证的小改直接处理，仅规划不实施，禁止委派或指定继续原任务时不新派。其余实施先列原生清单，明确依赖，主动异步委派，主对话负责决策、整合和验收。" +
+  reusePreference +
+  "编码用独立 worktree，非 Git 项目不并行写入，子对话不得再委派。遵循工具 next，不轮询 Worker。完成通知唤醒后检查产物，通过才勾选，有问题发回原 Worker。无法复用时交接已验证成果和剩余目标。汇报证据和风险。" +
+  "清单每步以 [task:批次/步骤] 开头，委派的步骤加稳定的 [worker:职责码]，如 [task:job7/build] [worker:api7] 开发接口、[task:job7/test] [worker:api7] 验证接口。同一 Worker 跨步骤沿用同一码，批次和职责码在本对话内唯一，均用英文数字或短横线。新 Worker 的 title 用 [worker:api7] 接口开发，初派 task 和续派 message 均以本次步骤和职责标识开头。更新时重发完整清单，保留标识、实测进度、检查时间和阻塞原因。" +
+  reviewPreference;
+
 function projectPreference(text: string) {
+  if (text.endsWith(legacyDelegationPreference)) return legacyDelegationPreference;
+  if (text.endsWith(legacyMainChatPreference)) return legacyMainChatPreference;
   if (text.endsWith(intervalPreference)) return intervalPreference;
   if (text.endsWith(previousMainChatPreference)) return previousMainChatPreference;
   if (text.endsWith(oldMainChatPreference)) return oldMainChatPreference;
@@ -99,7 +116,9 @@ export function projectEditText(text: string, previous: string | undefined) {
   return preference
     ? withProjectPreference(
         text,
-        preference === delegationPreference ? preference : mainChatPreference,
+        preference === delegationPreference || preference === legacyDelegationPreference
+          ? delegationPreference
+          : mainChatPreference,
       )
     : projectMessageBody(text);
 }
@@ -129,7 +148,19 @@ export function projectMessageBody(text: string) {
 
 export function taskIdentity(text: string) {
   const match = /^\[task:([a-zA-Z0-9-]+)\/([a-zA-Z0-9-]+)\]\s+(.+)$/s.exec(text);
-  return match ? { batch: match[1], key: match[1] + "/" + match[2], label: match[3]! } : null;
+  if (!match) return null;
+  const worker = workerIdentity(match[3]!);
+  return {
+    batch: match[1],
+    key: match[1] + "/" + match[2],
+    worker: worker?.key,
+    label: worker?.label ?? match[3]!,
+  };
+}
+
+export function workerIdentity(text: string) {
+  const match = /^\[worker:([a-zA-Z0-9-]+)\]\s+(.+)$/s.exec(text);
+  return match ? { key: match[1]!, label: match[2]! } : null;
 }
 
 export function taskSnapshotKey(steps: ReadonlyArray<{ text: string }>) {
@@ -168,7 +199,8 @@ export function isSupersededReview(
     ScheduledTask,
     "enabled" | "nextRunAt" | "schedule" | "updatedAt" | "prompt" | "title"
   >,
-  workers: readonly Pick<OrchestrationV2Subagent, "title" | "status" | "origin" | "completedAt">[],
+  workers: readonly (Pick<OrchestrationV2Subagent, "title" | "status" | "origin" | "completedAt"> &
+    Partial<Pick<OrchestrationV2Subagent, "childThreadId" | "prompt" | "remoteChild">>)[],
 ) {
   if (!task.enabled || task.schedule.type !== "once" || !task.nextRunAt) return false;
   const match = /^\[skein-review:([a-zA-Z0-9-]+)\]\s+\[task:\1\/([a-zA-Z0-9-]+)\]/.exec(
@@ -177,8 +209,19 @@ export function isSupersededReview(
   if (!match || task.title !== ["Skein", match[1]].join(" · ")) return false;
   const key = match[1] + "/" + match[2];
   const related = workers.filter(
-    (worker) => worker.origin === "app_owned" && taskIdentity(worker.title ?? "")?.key === key,
+    (worker) =>
+      worker.origin === "app_owned" &&
+      !worker.remoteChild &&
+      (taskIdentity(worker.prompt ?? "") ?? taskIdentity(worker.title ?? ""))?.key === key,
   );
+  // A renamed or compacted follow-up may lack its step tag. Keep the alarm while that child is busy.
+  const children = new Set(related.map((worker) => worker.childThreadId).filter(Boolean));
+  if (
+    workers.some(
+      (worker) => worker.childThreadId && children.has(worker.childThreadId) && !worker.completedAt,
+    )
+  )
+    return false;
   if (
     related.some(
       (worker) =>

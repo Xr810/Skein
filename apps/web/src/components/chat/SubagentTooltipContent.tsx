@@ -1,3 +1,4 @@
+import type { ThreadSubagentOverviewRow } from "@t3tools/client-runtime/state/thread-subagents";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import type {
   OrchestrationV2ThreadShell,
@@ -33,6 +34,8 @@ import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../pr
 
 export function SubagentTooltipContent(props: {
   projectTask?: boolean;
+  phase?: string | null;
+  assignment?: ThreadSubagentOverviewRow["assignment"];
   title: string;
   model: string | null;
   providerInstanceId: ProviderInstanceId;
@@ -186,28 +189,45 @@ export function SubagentTooltipContent(props: {
           )}
         >
           <StatusIcon aria-hidden className="size-3 shrink-0" />
-          {syncing
-            ? gt`Syncing threads...`
-            : props.status === "idle"
-              ? gt({ context: "subagent status" })`idle`
-              : props.status === "pending"
-                ? gt({ context: "subagent status" })`pending`
-                : props.status === "running"
-                  ? gt({ context: "subagent status" })`running`
-                  : props.status === "waiting"
-                    ? gt({ context: "subagent status" })`waiting`
-                    : props.status === "completed"
-                      ? gt({ context: "subagent status" })`completed`
-                      : props.status === "failed"
-                        ? gt({ context: "subagent status" })`failed`
-                        : props.status === "cancelled"
-                          ? gt({ context: "subagent status" })`cancelled`
-                          : props.status === "interrupted"
-                            ? gt({ context: "subagent status" })`interrupted`
-                            : (props.status as string).replaceAll("_", " ")}
+          {props.phase ??
+            (syncing
+              ? gt`Syncing threads...`
+              : props.status === "idle"
+                ? gt({ context: "subagent status" })`idle`
+                : props.status === "pending"
+                  ? gt({ context: "subagent status" })`pending`
+                  : props.status === "running"
+                    ? gt({ context: "subagent status" })`running`
+                    : props.status === "waiting"
+                      ? gt({ context: "subagent status" })`waiting`
+                      : props.status === "completed"
+                        ? gt({ context: "subagent status" })`completed`
+                        : props.status === "failed"
+                          ? gt({ context: "subagent status" })`failed`
+                          : props.status === "cancelled"
+                            ? gt({ context: "subagent status" })`cancelled`
+                            : props.status === "interrupted"
+                              ? gt({ context: "subagent status" })`interrupted`
+                              : (props.status as string).replaceAll("_", " "))}
         </span>
         {props.elapsed}
       </div>
+      {props.assignment && (
+        <ol className="max-h-36 overflow-hidden text-muted-foreground">
+          {props.assignment.steps.map((step) => (
+            <li key={step.key} className="flex items-center gap-1.5">
+              {step.done ? (
+                <CheckIcon aria-hidden className="size-3 shrink-0 text-success" />
+              ) : (
+                <CircleDashedIcon aria-hidden className="size-3 shrink-0" />
+              )}
+              <span className="truncate" dir="auto">
+                {step.label}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       {props.projectTask && metadata.length === 0 && workspace ? (
         <div className="flex min-w-0 items-center gap-2">
           <FolderIcon aria-hidden className="size-3 shrink-0" />

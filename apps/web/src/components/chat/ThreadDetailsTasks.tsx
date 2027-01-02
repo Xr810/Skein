@@ -1,3 +1,7 @@
+import {
+  partitionProjectionSubagents,
+  taskWorkers,
+} from "@t3tools/client-runtime/state/thread-subagents";
 import { useAtomValue } from "@effect/atom-react";
 import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import { useEnvironmentQuery } from "~/state/query";
@@ -35,7 +39,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { toDateTimeLocalValue } from "../settings/scheduledTasksSettings.logic";
-import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const STATUS_LABEL = {
@@ -142,19 +146,20 @@ type Steps = readonly OrchestrationV2PlanStep[];
 // The timeline virtualizes cards, so retire early results at the thread boundary.
 export function TaskReviewLifecycle({
   threadRef,
-  workers,
+  projection,
 }: {
   threadRef: ScopedThreadRef;
-  workers: readonly OrchestrationV2Subagent[];
+  projection: Pick<ThreadStructure, "runs" | "subagents">;
 }) {
   const { environmentId, threadId } = threadRef;
+  const { runs, subagents } = projection;
   const canDelete = useAtomValue(
     serverEnvironment.deleteScheduledTask.permissionAtom(environmentId),
   );
   const supported =
     useServerConfigs().get(environmentId)?.environment.capabilities.oneTimeSchedules;
   const query = useEnvironmentQuery(
-    canDelete && supported && workers.length
+    canDelete && supported && projection.subagents.length
       ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} })
       : null,
   );
@@ -164,7 +169,8 @@ export function TaskReviewLifecycle({
   const retired = useRef(new Set<string>());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Worker events invalidate future alarms on the server.
   useEffect(() => {
-    if (!canDelete || !supported) return;
+    if (!canDelete || !supported || !query.data?.tasks.length) return;
+    const { eligible: workers } = partitionProjectionSubagents({ runs, subagents });
     for (const task of query.data?.tasks ?? []) {
       if (
         task.threadId !== threadId ||
@@ -179,7 +185,7 @@ export function TaskReviewLifecycle({
       retired.current.add(key);
       void remove({ environmentId, input: { id: task.id } });
     }
-  }, [canDelete, supported, environmentId, threadId, query.data, workers, remove]);
+  }, [canDelete, supported, environmentId, threadId, query.data, runs, subagents, remove]);
   return null;
 }
 
@@ -362,29 +368,16 @@ function TaskSteps({
   inline?: boolean;
   threadRef: ScopedThreadRef | null;
 }) {
-  const workers = useQuietThreadProjection(
+  const projection = useQuietThreadProjection(
     steps.some((step) => taskIdentity(step.text)) ? threadRef : null,
-  )?.projection.subagents;
+  )?.projection;
+  const { byStep } = taskWorkers(steps, partitionProjectionSubagents(projection).eligible);
   const m = useMessages();
   return (
     <>
       {steps.map((step) => {
         const identity = taskIdentity(step.text);
-        const matches = identity
-          ? workers?.filter(
-              (worker) =>
-                worker.origin === "app_owned" &&
-                taskIdentity(worker.title ?? "")?.key === identity.key,
-            )
-          : undefined;
-        const active = matches?.filter(
-          (worker) =>
-            worker.status === "running" ||
-            worker.status === "pending" ||
-            worker.status === "waiting",
-        );
-        const worker =
-          active?.length === 1 ? active[0] : matches?.length === 1 ? matches[0] : undefined;
+        const worker = identity && byStep.get(identity.key);
         return (
           <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1.5 leading-5">
             <span
@@ -412,22 +405,20 @@ function TaskSteps({
             <span
               className={cn(
                 "min-w-0 flex-1 wrap-anywhere",
-                step.status === "completed"
-                  ? "text-muted-foreground line-through"
-                  : step.status === "running"
-                    ? "font-medium text-foreground"
-                    : "text-muted-foreground",
+                step.status === "running" ? "font-medium text-foreground" : "text-muted-foreground",
               )}
             >
               <span className="sr-only">{m(STATUS_LABEL[step.status])}: </span>
-              {identity?.label ?? step.text}
-              {threadRef && worker?.childThreadId ? (
+              <span className={step.status === "completed" ? "line-through" : undefined}>
+                {identity?.label ?? step.text}
+              </span>
+              {threadRef && worker ? (
                 <Link
                   className="ms-2 text-xs text-primary hover:underline"
                   to="/$environmentId/$threadId"
-                  params={buildThreadRouteParams({ ...threadRef, threadId: worker.childThreadId })}
+                  params={buildThreadRouteParams({ ...threadRef, threadId: worker.threadId })}
                 >
-                  {taskIdentity(worker.title ?? "")?.label} ↗
+                  {worker.label} ↗
                 </Link>
               ) : null}
             </span>
