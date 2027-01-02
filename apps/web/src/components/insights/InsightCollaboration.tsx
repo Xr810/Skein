@@ -145,117 +145,138 @@ function TaskStatuses({ stats }: { readonly stats: Collaboration }) {
   );
 }
 
-const FLOW_PAIRS = 6;
-const NODE_GAP = 18;
+const FLOW_PAIRS = 10;
 const FLOW_SIZE = 84;
+const ROW_GAP = 20;
+
+/** One row per pair, grouped by the delegating model so that ribbons never cross. */
+function flowLayout(pairs: Collaboration["pairs"]) {
+  const shown = pairs.slice(0, FLOW_PAIRS);
+  const total = shown.reduce((sum, { count }) => sum + count, 0);
+  let top = 0;
+  const sources = [...new Set(shown.map(({ from }) => from))].map((from) => {
+    const group = shown.filter((pair) => pair.from === from);
+    const sizes = group.map(({ count }) => Math.max(2, (count / total) * FLOW_SIZE));
+    const size = sizes.reduce((sum, part) => sum + part, 0);
+    const height = size + ROW_GAP * group.length;
+    const start = top + (height - size) / 2;
+    let left = start;
+    let right = top + ROW_GAP / 2;
+    top += height;
+    const links = group.map((pair, index) => {
+      const part = sizes[index]!;
+      const link = {
+        ...pair,
+        key: JSON.stringify([pair.from, pair.to]),
+        size: part,
+        top: right,
+        path: `M0,${left} C50,${left} 50,${right} 100,${right} V${right + part} C50,${right + part} 50,${left + part} 0,${left + part} Z`,
+      };
+      left += part;
+      right += part + ROW_GAP;
+      return link;
+    });
+    // Counts hidden pairs too, so the total stays true when rows are left out.
+    const count = pairs.reduce((sum, pair) => sum + (pair.from === from ? pair.count : 0), 0);
+    return { from, count, height, size, top: start, links };
+  });
+  return { sources, height: top, hidden: pairs.length - shown.length };
+}
 
 /** Models on each side, joined by ribbons as thick as the number of tasks. */
 function DelegationFlow({ pairs }: { readonly pairs: Collaboration["pairs"] }) {
   const gt = useGT();
   const text = useInsightFormat();
-  const [active, setActive] = useState<number | null>(null);
-  const shown = pairs.slice(0, FLOW_PAIRS);
-  const total = shown.reduce((sum, { count }) => sum + count, 0);
-  const side = (end: "from" | "to") => {
-    const counts = new Map<string, number>();
-    for (const pair of shown) counts.set(pair[end], (counts.get(pair[end]) ?? 0) + pair.count);
-    let top = NODE_GAP / 2;
-    return new Map(
-      [...counts].map(([name, count]) => {
-        const size = (count / total) * FLOW_SIZE;
-        const node = { top, size };
-        top += size + NODE_GAP;
-        return [name, node] as const;
-      }),
-    );
-  };
-  const from = side("from");
-  const to = side("to");
-  const height = FLOW_SIZE + NODE_GAP * Math.max(from.size, to.size);
-  const before = (index: number, end: "from" | "to") =>
-    shown
-      .slice(0, index)
-      .filter((pair) => pair[end] === shown[index]![end])
-      .reduce((sum, { count }) => sum + (count / total) * FLOW_SIZE, 0);
-  const ribbons = shown.map((pair, index) => {
-    const size = (pair.count / total) * FLOW_SIZE;
-    const left = from.get(pair.from)!.top + before(index, "from");
-    const right = to.get(pair.to)!.top + before(index, "to");
-    return `M0,${left} C50,${left} 50,${right} 100,${right} V${right + size} C50,${right + size} 50,${left + size} 0,${left + size} Z`;
-  });
-  const names = (nodes: typeof from, align: string) => (
-    <div className="relative w-[28%] shrink-0 text-xs text-foreground">
-      {[...nodes].map(([name, { top, size }]) => (
-        <span
-          key={name}
-          className={cn("absolute inset-x-0 -translate-y-1/2 truncate", align)}
-          style={{ top: top + size / 2 }}
-        >
-          {text.model(name)}
-        </span>
-      ))}
-    </div>
-  );
+  const [active, setActive] = useState<string | null>(null);
+  const { sources, height, hidden } = flowLayout(pairs);
+  const links = sources.flatMap((source) => source.links);
+  const digits = Math.max(...links.map(({ count }) => text.count(count).length));
   return (
     <div className="space-y-3">
       <h3 className="text-xs text-muted-foreground">
         <T>Who delegates to whom</T>
       </h3>
-      <div aria-hidden className="flex gap-2.5" style={{ height }}>
-        {names(from, "text-right")}
+      <div className="grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_minmax(0,auto)] gap-x-2 text-xs">
+        <div aria-hidden>
+          {sources.map((source) => (
+            <div
+              key={source.from}
+              className="flex items-center justify-end gap-1.5"
+              style={{ height: source.height }}
+            >
+              <span className="min-w-0 truncate text-muted-foreground">
+                {text.model(source.from)}
+              </span>
+              <span className="font-medium text-foreground tabular-nums">
+                {text.count(source.count)}
+              </span>
+            </div>
+          ))}
+        </div>
         <svg
-          className="h-full min-w-0 flex-1 text-primary"
+          aria-hidden
+          className="w-full text-primary"
+          style={{ height }}
           viewBox={`0 0 100 ${height}`}
           preserveAspectRatio="none"
         >
-          {ribbons.map((path, index) => (
+          {links.map(({ key, path }) => (
             <path
-              key={path}
+              key={key}
               d={path}
               fill="currentColor"
               className="transition-opacity"
-              opacity={active === null ? 0.35 : active === index ? 0.7 : 0.12}
-              onPointerEnter={() => setActive(index)}
+              opacity={active === null ? 0.35 : active === key ? 0.7 : 0.15}
+              onPointerEnter={() => setActive(key)}
               onPointerLeave={() => setActive(null)}
             />
           ))}
-          {[from, to].flatMap((nodes, edge) =>
-            [...nodes].map(([name, { top, size }]) => (
-              <rect
-                key={`${edge}:${name}`}
-                x={edge === 0 ? 0 : 99}
-                y={top}
-                width={1}
-                height={size}
-                fill="currentColor"
-              />
-            )),
-          )}
+          {sources.map(({ from, top, size }) => (
+            <rect key={from} x={0} y={top} width={1} height={size} fill="currentColor" />
+          ))}
+          {links.map(({ key, top, size }) => (
+            <rect key={key} x={99} y={top} width={1} height={size} fill="currentColor" />
+          ))}
         </svg>
-        {names(to, "text-left")}
+        <ul>
+          {links.map((link) => {
+            const label = gt`${{ from: text.model(link.from) }} to ${{ to: text.model(link.to) }}`;
+            return (
+              <SharedTooltipTrigger
+                key={link.key}
+                label={label}
+                render={
+                  <li
+                    className="relative flex items-center gap-1.5"
+                    style={{ height: link.size + ROW_GAP }}
+                    onPointerEnter={() => setActive(link.key)}
+                    onPointerLeave={() => setActive(null)}
+                  >
+                    <span className="sr-only">{label}</span>
+                    <span
+                      className="shrink-0 text-right font-medium text-foreground tabular-nums"
+                      style={{ minWidth: `${digits}ch` }}
+                    >
+                      {text.count(link.count)}
+                    </span>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "min-w-0 truncate text-muted-foreground",
+                        active === link.key && "text-foreground",
+                      )}
+                    >
+                      {text.model(link.to)}
+                    </span>
+                  </li>
+                }
+              />
+            );
+          })}
+        </ul>
       </div>
-      <ul className="text-xs">
-        {shown.map((pair, index) => (
-          <li
-            key={`${pair.from}:${pair.to}`}
-            className={cn(
-              "flex min-w-0 items-baseline justify-between gap-3 rounded-sm py-1 text-muted-foreground",
-              active === index && "text-foreground",
-            )}
-            onPointerEnter={() => setActive(index)}
-            onPointerLeave={() => setActive(null)}
-          >
-            <span className="min-w-0 truncate">
-              {gt`${{ from: text.model(pair.from) }} to ${{ to: text.model(pair.to) }}`}
-            </span>
-            <span className="text-foreground tabular-nums">{text.count(pair.count)}</span>
-          </li>
-        ))}
-      </ul>
-      {pairs.length > shown.length ? (
-        <InsightNote>
-          {gt`${{ count: pairs.length - shown.length }} less common pairs are not shown.`}
-        </InsightNote>
+      {hidden > 0 ? (
+        <InsightNote>{gt`${{ count: hidden }} less common pairs are not shown.`}</InsightNote>
       ) : null}
     </div>
   );
