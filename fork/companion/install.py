@@ -49,7 +49,7 @@ def install():
     HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     log = str(HOME / "companion.log")
-    config = dict(Label=LABEL, RunAtLoad=True, KeepAlive=True, ProcessType="Background",
+    config = dict(Label=LABEL, RunAtLoad=True, KeepAlive=True, ProcessType="Standard",
                   ProgramArguments=["/usr/bin/python3", "-B", str(ROOT / "watcher.py")],
                   StandardOutPath=log, StandardErrorPath=log)
     dev_origin = os.environ.get("SKEIN_COMPANION_DEV_ORIGIN")
