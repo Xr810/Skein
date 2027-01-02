@@ -51,6 +51,7 @@ function PopoverPopup({
   collisionAvoidance,
   tooltipStyle = false,
   keepMounted = false,
+  transitionContent = true,
   anchor,
   touchBackdrop = false,
   ...props
@@ -64,13 +65,14 @@ function PopoverPopup({
   collisionAvoidance?: PopoverPrimitive.Positioner.Props["collisionAvoidance"];
   tooltipStyle?: boolean;
   keepMounted?: PopoverPrimitive.Portal.Props["keepMounted"];
+  transitionContent?: boolean;
   anchor?: PopoverPrimitive.Positioner.Props["anchor"];
   width?: keyof typeof popoverPopupWidthClassName;
   touchBackdrop?: boolean;
 }) {
   // Viewport rekeys on close; persistent single-trigger forms need stable containers for drafts and submit
   // guards.
-  const Viewport = keepMounted ? "div" : PopoverPrimitive.Viewport;
+  const Viewport = keepMounted || !transitionContent ? "div" : PopoverPrimitive.Viewport;
   return (
     <PopoverPrimitive.Portal container={usePortalContainer()} keepMounted={keepMounted}>
       {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}

@@ -15,7 +15,7 @@ type Shell = OrchestrationV2ThreadShell;
 type Records = Pick<OrchestrationV2ThreadProjection, "providerTurns" | "checkpoints">;
 
 function counts() {
-  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 0 };
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, additional: 0, turns: 0 };
 }
 
 export function summarizeThreadUsage(shell: Shell, records: Records | null) {
@@ -49,6 +49,12 @@ export function summarizeThreadUsage(shell: Shell, records: Records | null) {
     tokens.output += usage.outputTokens;
     tokens.cacheRead += read;
     tokens.cacheWrite += write;
+    // Claude's ledger delta includes native child work and compaction, without a cache split.
+    if (usage.otherUsage) {
+      tokens.additional += usage.otherUsage.inputTokens + usage.otherUsage.outputTokens;
+    } else if (usage.hasSubagents && turn.nativeTurnRef?.driver === "claudeAgent") {
+      partial = true;
+    }
     tokens.turns++;
   }
   for (const checkpoint of records?.checkpoints ?? []) {
@@ -75,7 +81,7 @@ export function summarizeThreadUsage(shell: Shell, records: Records | null) {
       archived: shell.archivedAt !== null,
       files: paths.size,
       total: tokens.turns
-        ? tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite
+        ? tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite + tokens.additional
         : null,
     },
     completed: shell.status === "completed" || shell.settledOverride === "settled",
@@ -99,6 +105,7 @@ export function summarizeProjectUsage(
     tokens.output += row.output;
     tokens.cacheRead += row.cacheRead;
     tokens.cacheWrite += row.cacheWrite;
+    tokens.additional += row.additional;
     tokens.turns += row.turns;
     total += row.total ?? 0;
     for (const path of paths) files.add(JSON.stringify([worktree, path]));

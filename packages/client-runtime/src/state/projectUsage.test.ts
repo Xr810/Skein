@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { NodeId, ProviderThreadId, ProviderTurnId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProviderTurn } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 
 import { v2Now, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { summarizeProjectUsage, summarizeThreadUsage } from "./projectUsage.ts";
@@ -91,4 +92,80 @@ it("counts archived work and distinguishes missing counters from a measured zero
   expect(usage).toMatchObject({ partial: true, total: 420, completed: 1, turns: 2 });
   expect(usage.rows.map((row) => row.total)).toEqual([420, 0, null]);
   expect(usage.rows[0]?.archived).toBe(true);
+});
+
+it("counts provider extras once alongside separately metered child threads", () => {
+  const extra = {
+    ...turn,
+    turnTokenUsage: {
+      ...turn.turnTokenUsage,
+      otherUsage: { inputTokens: 85, outputTokens: 15 },
+    },
+  };
+  const parent = summarizeThreadUsage(v2ThreadShell, {
+    providerTurns: [
+      extra,
+      extra,
+      {
+        ...extra,
+        id: ProviderTurnId.make("incomplete"),
+        turnTokenUsage: { ...extra.turnTokenUsage, usageStatus: "partial" },
+      },
+    ],
+    checkpoints: [],
+  });
+  const child = summarizeThreadUsage(
+    {
+      ...v2ThreadShell,
+      id: ThreadId.make("child"),
+      lineage: {
+        ...v2ThreadShell.lineage,
+        parentThreadId: v2ThreadShell.id,
+        relationshipToParent: "subagent",
+      },
+    },
+    { providerTurns: [{ ...turn, id: ProviderTurnId.make("child-turn") }], checkpoints: [] },
+  );
+  const usage = summarizeProjectUsage([child, parent], false);
+  expect(usage).toMatchObject({
+    input: 500,
+    output: 100,
+    cacheRead: 200,
+    cacheWrite: 40,
+    additional: 100,
+    total: 940,
+    turns: 2,
+    partial: true,
+  });
+  expect(usage.rows.map(({ total, additional }) => [total, additional])).toEqual([
+    [520, 100],
+    [420, 0],
+  ]);
+});
+
+it("flags a missing Claude child ledger without discarding the measured main turn", () => {
+  const claude = {
+    ...turn,
+    nativeTurnRef: {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      nativeId: "root",
+      strength: "weak" as const,
+    },
+    turnTokenUsage: { ...turn.turnTokenUsage, hasSubagents: true },
+  };
+  const missing = summarizeThreadUsage(v2ThreadShell, { providerTurns: [claude], checkpoints: [] });
+  expect(missing).toMatchObject({ partial: true, row: { total: 420, additional: 0 } });
+  const measured = summarizeThreadUsage(v2ThreadShell, {
+    providerTurns: [
+      {
+        ...claude,
+        turnTokenUsage: {
+          ...claude.turnTokenUsage,
+          otherUsage: { inputTokens: 14, outputTokens: 6 },
+        },
+      },
+    ],
+    checkpoints: [],
+  });
+  expect(measured).toMatchObject({ partial: false, row: { total: 440, additional: 20 } });
 });

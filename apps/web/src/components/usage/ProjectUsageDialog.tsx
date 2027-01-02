@@ -98,10 +98,16 @@ export default function ProjectUsageDialog({
               <ProjectUsageDetails usage={query.data} onOpenThread={open} />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 <T>
-                  Includes archived threads. Only finished turns with complete main-agent token
-                  counts are included. Files are counted once per workspace across recorded
-                  checkpoints.
+                  Includes archived threads and separately metered subagents. Only finished turns
+                  with complete token counts are included. Files are counted once per workspace
+                  across recorded checkpoints.
                 </T>
+                {query.data.additional > 0 ? (
+                  <>
+                    {" "}
+                    <T>Additional usage can include internal subagents and context compaction.</T>
+                  </>
+                ) : null}
               </p>
             </>
           )}

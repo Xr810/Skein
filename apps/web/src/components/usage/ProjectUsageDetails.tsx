@@ -18,6 +18,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { UsageShareBar, type ShareSegment } from "./UsageShareBar";
 
 const SHORT_LIST = 5;
+const additionalUsage = msg("Additional usage");
 
 function tokenSegments(usage: ProjectUsage): readonly ShareSegment[] {
   return [
@@ -33,6 +34,9 @@ function tokenSegments(usage: ProjectUsage): readonly ShareSegment[] {
     },
     { label: msg("Cache write"), value: usage.cacheWrite, color: insightColor(2) },
     { label: msg("Cache read"), value: usage.cacheRead, color: insightColor(3) },
+    ...(usage.additional > 0
+      ? [{ label: additionalUsage, value: usage.additional, color: insightColor(4) }]
+      : []),
   ];
 }
 
@@ -159,6 +163,7 @@ function ThreadRow({
   const gt = useGT();
   const locale = useLocale();
   const title = row.title || gt`Untitled thread`;
+  const m = useMessages();
   const activity = [
     row.files > 0
       ? gt`${plural({ count: row.files }, { one: part`${{ count: row.files }} file`, other: part`${{ count: row.files }} files` })}`
@@ -214,7 +219,20 @@ function ThreadRow({
         </td>
       ) : (
         <td className="py-3 ps-6 text-end text-foreground">
-          <SharedTooltipTrigger label={formatCount(row.total, locale)} render={<span />}>
+          <SharedTooltipTrigger
+            label={
+              row.additional > 0 ? (
+                <>
+                  {formatCount(row.total, locale)}
+                  <br />
+                  {m(additionalUsage)} · {formatCount(row.additional, locale)}
+                </>
+              ) : (
+                formatCount(row.total, locale)
+              )
+            }
+            render={<span />}
+          >
             {formatTokens(row.total, locale)}
           </SharedTooltipTrigger>
         </td>
